@@ -1,7 +1,7 @@
 {
   "project": "market-analysis-system",
   "branchName": "feature/market-analysis-mvp",
-  "description": "A comprehensive stock market analysis and prediction system that integrates financial data, geopolitical events, market sentiment, and macroeconomic indicators to generate probabilistic predictions about stock performance. This PRD covers Phase 1 (MVP) focusing on core data pipeline, analysis modules, and basic prediction capabilities.",
+  "description": "A comprehensive stock market analysis and prediction system that integrates financial data, geopolitical events, market sentiment, and macroeconomic indicators to generate probabilistic predictions about stock performance. This PRD covers Phase 1 (MVP) focusing on core data pipeline, analysis modules, and basic prediction capabilities. SECURITY: All API keys and secrets MUST be loaded from environment variables via config/settings.py - NEVER hardcode credentials. See AGENTS.md for detailed instructions.",
   "userStories": [
     {
       "id": "US-001",
@@ -13,7 +13,7 @@
         "Create requirements.txt from pyproject.toml",
         "Add .gitignore for Python projects (venv, __pycache__, .env, etc.)",
         "Create src/main.py with basic FastAPI app skeleton",
-        "Create config/settings.py for environment configuration",
+        "Create config/settings.py using pydantic-settings to load ALL config from environment variables (.env file)",
         "Verify project runs with 'uvicorn src.main:app --reload'"
       ],
       "priority": 1,
@@ -108,7 +108,7 @@
       "description": "As a developer, I need to fetch historical stock prices from Alpha Vantage so that I can populate the database with OHLCV data.",
       "acceptanceCriteria": [
         "Create src/data_ingestion/alpha_vantage.py",
-        "Implement AlphaVantageClient class with API key from config",
+        "Implement AlphaVantageClient class that loads API key from config/settings.py (ALPHA_VANTAGE_API_KEY env var) - NEVER hardcode keys",
         "Add method get_daily_prices(symbol, outputsize='full') returning pandas DataFrame",
         "Add method get_intraday_prices(symbol, interval='5min')",
         "Handle rate limiting (5 calls/min on free tier) with exponential backoff",
@@ -161,7 +161,7 @@
       "description": "As a developer, I need to fetch macroeconomic data from FRED so that I can incorporate economic indicators into analysis.",
       "acceptanceCriteria": [
         "Create src/data_ingestion/fred.py",
-        "Implement FREDClient class with API key configuration",
+        "Implement FREDClient class that loads API key from config/settings.py (FRED_API_KEY env var) - NEVER hardcode keys",
         "Add method get_series(series_id) for single indicator",
         "Add method get_multiple_series(series_ids) for batch fetching",
         "Include pre-defined series IDs: DFF (Fed Funds), T10Y2Y (Yield Curve), CPIAUCSL (CPI), UNRATE (Unemployment)",
@@ -179,7 +179,7 @@
       "description": "As a developer, I need to fetch news articles from NewsAPI so that I can analyze news sentiment.",
       "acceptanceCriteria": [
         "Create src/data_ingestion/news_api.py",
-        "Implement NewsAPIClient class with API key configuration",
+        "Implement NewsAPIClient class that loads API key from config/settings.py (NEWS_API_KEY env var) - NEVER hardcode keys",
         "Add method get_articles(query, from_date, to_date) returning list of articles",
         "Add method get_articles_for_symbol(symbol) with company name expansion",
         "Parse response into standardized Article dataclass",
@@ -603,7 +603,7 @@
       "description": "As a developer, I need basic authentication so that API access is controlled.",
       "acceptanceCriteria": [
         "Add python-jose and passlib to dependencies",
-        "Create src/auth/security.py with JWT token generation",
+        "Create src/auth/security.py with JWT token generation - load JWT_SECRET_KEY from config/settings.py (env var) - NEVER hardcode secrets",
         "Create src/api/routes/auth.py with login endpoint",
         "Add API key authentication for admin endpoints",
         "Create middleware to validate JWT tokens",

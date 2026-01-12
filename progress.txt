@@ -7,5 +7,17 @@
 - Created docker-compose.yml for PostgreSQL + TimescaleDB
 - Created basic FastAPI application skeleton
 
+## Session: Security Configuration
+- Created config/settings.py with pydantic-settings for environment variable loading
+- Created AGENTS.md with instructions for handling API keys securely
+- Updated PRD to require environment variables for all API clients
+- All API keys must be loaded from .env via config/settings.py - NEVER hardcoded
+
+## Security Rules (IMPORTANT)
+- All API keys loaded from environment variables only
+- .env is in .gitignore - never committed
+- Use config/settings.py get_settings() to access configuration
+- See AGENTS.md for detailed patterns
+
 ## Next Steps
 - Begin with US-001: Initialize project structure with Python backend
