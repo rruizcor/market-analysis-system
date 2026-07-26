@@ -21,7 +21,21 @@ from src.models.common import Condition
 
 _PUNCT_RE = re.compile(r"[^\w\s]")
 _WS_RE = re.compile(r"\s+")
-_SIZE_RE = re.compile(r"\bsize[:\s]+([\w.]+)\b", re.IGNORECASE)
+SIZE_CLAUSE_RE = re.compile(r"\bsize[:\s]+([\w.]+)\b", re.IGNORECASE)
+
+# "Plus size" names a category of clothing, not a size. Without this, the token
+# following it ("Plus Size Knit top") is misread as the size.
+_PLUS_SIZE_DESCRIPTOR_RE = re.compile(r"\bplus\s+size\b", re.IGNORECASE)
+
+# Size shapes: alpha (in ALPHA_SIZES), numeric with optional half, women's plus
+# numeric (18W), and denim waist (W32, 32x32).
+_NUMERIC_SIZE_RE = re.compile(r"\d{1,2}(?:\.5)?")
+_PLUS_NUMERIC_SIZE_RE = re.compile(r"\d{1,2}w")
+_DENIM_SIZE_RE = re.compile(r"w?\d{2}(?:\s*[xl]\s*\d{2})?")
+
+# Forms unambiguous enough to recognize without an explicit "size" prefix.
+# Bare numbers are excluded on purpose: "Align Pant 25" is an inseam, not a size.
+_STANDALONE_SIZE_RE = re.compile(r"\b(\d{1,2}w|[1-5]x)\b", re.IGNORECASE)
 _PRICE_RE = re.compile(r"\$\s*(\d+(?:\.\d{1,2})?)")
 _UNDER_PRICE_RE = re.compile(r"\b(?:under|below|max|up to|less than)\s*\$?\s*(\d+(?:\.\d{1,2})?)", re.IGNORECASE)
 
@@ -95,12 +109,35 @@ def normalize_size(value: str | None) -> str | None:
     if text in ALPHA_SIZES:
         return ALPHA_SIZES[text]
 
+    # Women's plus numeric sizing ("18W") keeps its suffix — 18W is not an 18.
+    if _PLUS_NUMERIC_SIZE_RE.fullmatch(text):
+        return text
+
     # "w28 l32" style denim sizing collapses to its waist measure.
     waist = re.fullmatch(r"w?(\d{2})\s*(?:l\d{2})?", text)
     if waist:
         return waist.group(1)
 
     return text or None
+
+
+def looks_like_size(value: str) -> bool:
+    """Whether a token is plausibly a size rather than an adjacent word.
+
+    Guards the "size X" pattern: in "Plus Size Knit top", the word after "size"
+    is part of the garment name. Accepting it would set a wrong size, which the
+    matcher treats as near-fatal.
+    """
+    text = normalize_text(value)
+    if not text:
+        return False
+    if text in ALPHA_SIZES:
+        return True
+    return bool(
+        _NUMERIC_SIZE_RE.fullmatch(text)
+        or _PLUS_NUMERIC_SIZE_RE.fullmatch(text)
+        or _DENIM_SIZE_RE.fullmatch(text)
+    )
 
 
 def normalize_color(value: str | None) -> str | None:
@@ -132,10 +169,23 @@ def extract_category(text: str) -> str | None:
 
 
 def extract_size(text: str) -> str | None:
-    """Pull an explicit size out of free text ("... size M", "size 8")."""
-    match = _SIZE_RE.search(text)
-    if match:
+    """Pull a size out of free text ("... size M", "size 8", "2X", "18W").
+
+    An explicit "size X" wins, but only when X actually looks like a size.
+    Otherwise we fall back to scanning for plus-size tokens, which are
+    unambiguous on their own — unlike bare numbers, which are usually
+    measurements rather than sizes.
+    """
+    # Strip the category descriptor before looking for a size declaration.
+    without_descriptor = _PLUS_SIZE_DESCRIPTOR_RE.sub(" ", text)
+
+    match = SIZE_CLAUSE_RE.search(without_descriptor)
+    if match and looks_like_size(match.group(1)):
         return normalize_size(match.group(1))
+
+    standalone = _STANDALONE_SIZE_RE.search(without_descriptor)
+    if standalone:
+        return normalize_size(standalone.group(1))
     return None
 
 

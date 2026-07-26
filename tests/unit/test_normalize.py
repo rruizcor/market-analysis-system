@@ -87,6 +87,31 @@ class TestSize:
     def test_extract_size_absent(self) -> None:
         assert extract_size("Patagonia Better Sweater Fleece") is None
 
+    def test_plus_size_descriptor_is_not_a_size(self) -> None:
+        """Regression: 'Plus Size Knit top' read the garment name as the size.
+
+        A wrong size is near-fatal in matching, so this silently excluded the
+        item from every correct result. Found against a real Poshmark listing.
+        """
+        assert extract_size("Plus Size Knit top Sleepwear") != "knit"
+
+    def test_plus_size_tokens_are_recognized(self) -> None:
+        assert extract_size("Black White 2x Plus Size Knit top") == "2x"
+        assert extract_size("Sleepwear 18W cotton") == "18w"
+
+    def test_plus_sizes_stay_off_the_straight_scale(self) -> None:
+        """2X is not XXL — plus and straight sizing are cut differently."""
+        assert normalize_size("2x") == "2x"
+        assert normalize_size("2XL") == "xxl"
+        assert normalize_size("18W") == "18w"
+
+    def test_bare_numbers_are_not_treated_as_sizes(self) -> None:
+        """'Align Pant 25' is an inseam; only an explicit 'size' makes it a size."""
+        assert extract_size("Lululemon Align Pant 25 Black") is None
+
+    def test_word_after_size_must_look_like_a_size(self) -> None:
+        assert extract_size("size cotton blend") is None
+
 
 class TestColorAndCategory:
     def test_color_aliases_collapse(self) -> None:
@@ -116,6 +141,10 @@ class TestColorAndCategory:
     def test_longer_category_phrase_wins(self) -> None:
         """'yoga pants' must beat the shorter 'pants' match."""
         assert extract_category("Womens Yoga Pants Black") == "leggings"
+
+    def test_tops_and_sleepwear_are_recognized(self) -> None:
+        assert extract_category("Knit top Coffee Shopping") == "top"
+        assert extract_category("Cotton Pajamas Set") == "sleepwear"
 
 
 class TestCondition:

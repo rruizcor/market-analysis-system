@@ -57,7 +57,17 @@ BRAND_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 # Alpha size synonyms -> canonical token.
+#
+# Plus sizes (1X, 2X, 18W) map to themselves rather than onto the straight-size
+# scale. 2X is not XXL: plus and straight sizing are cut differently, and since
+# a confirmed size mismatch is near-fatal in matching, a miss is far cheaper
+# than a false match.
 ALPHA_SIZES: dict[str, str] = {
+    "1x": "1x",
+    "2x": "2x",
+    "3x": "3x",
+    "4x": "4x",
+    "5x": "5x",
     "xxs": "xxs",
     "xx small": "xxs",
     "extra extra small": "xxs",
@@ -128,6 +138,8 @@ CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     "sweater": ("sweater", "jumper", "cardigan", "pullover"),
     "shirt": ("shirt", "blouse", "button down", "button-down"),
     "tshirt": ("t-shirt", "tshirt", "tee"),
+    "top": ("top", "knit top", "tank top", "crop top", "camisole", "cami"),
+    "sleepwear": ("sleepwear", "pajamas", "pyjamas", "nightgown", "loungewear", "robe"),
     "dress": ("dress", "gown", "sundress"),
     "skirt": ("skirt",),
     "jeans": ("jeans", "denim pants"),

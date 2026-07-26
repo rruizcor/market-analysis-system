@@ -10,11 +10,13 @@ from __future__ import annotations
 import re
 
 from src.matching.normalize import (
+    SIZE_CLAUSE_RE,
     extract_category,
     extract_color,
     extract_condition,
     extract_max_price,
     extract_size,
+    looks_like_size,
     normalize_brand,
     strip_noise,
 )
@@ -22,7 +24,6 @@ from src.models.common import Condition, Money
 from src.models.wishlist import CanonicalItem, WishlistItem, WishlistSourceType
 from src.wishlist.listing_urls import strip_urls
 
-_SIZE_CLAUSE_RE = re.compile(r"\bsize[:\s]+[\w.]+", re.IGNORECASE)
 _BUDGET_CLAUSE_RE = re.compile(
     r"\b(?:under|below|max|up to|less than)\s*\$?\s*\d+(?:\.\d{1,2})?", re.IGNORECASE
 )
@@ -42,9 +43,22 @@ def clean_title(text: str) -> str:
     without_urls = strip_urls(text)
     without_budget = _BUDGET_CLAUSE_RE.sub(" ", without_urls)
     without_price = _PRICE_RE.sub(" ", without_budget)
-    without_size = _SIZE_CLAUSE_RE.sub(" ", without_price)
+    without_size = _strip_size_clause(without_price)
     tidied = _PUNCT_GAP_RE.sub(" ", without_size)
     return _WS_RE.sub(" ", tidied).strip(" ,;|-")
+
+
+def _strip_size_clause(text: str) -> str:
+    """Remove "size X" only when X is really a size.
+
+    "Plus Size Knit top" must keep its words: dropping "Size Knit" would leave
+    a mangled title and lose the garment name entirely.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        return " " if looks_like_size(match.group(1)) else match.group(0)
+
+    return SIZE_CLAUSE_RE.sub(replace, text)
 
 
 def parse_item_text(

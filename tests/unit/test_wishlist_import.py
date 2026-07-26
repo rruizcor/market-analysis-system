@@ -147,6 +147,33 @@ class TestPastedListingUrls:
             token in item.keywords for token in ("https", "poshmark", "com", "listing")
         )
 
+    REAL_POSHMARK = (
+        "https://poshmark.com/listing/Black-White-2x-18W-20W-Plus-Size-Knit-top-"
+        "Sleepwear-Coffee-Shopping-681543436cb777201a8a7a9a"
+    )
+
+    def test_a_real_poshmark_listing_parses_correctly(self) -> None:
+        """Anchored on an actual live listing, not a hand-written fixture.
+
+        This link is what exposed the 'Plus Size Knit' size bug, the missing
+        plus-size vocabulary, and the missing top/sleepwear categories.
+        """
+        item = canonicalize(parse_pasted_text(self.REAL_POSHMARK)[0])
+        assert item is not None
+        assert item.title == (
+            "Black White 2x 18W 20W Plus Size Knit top Sleepwear Coffee Shopping"
+        )
+        assert item.size == "2x"
+        assert item.color == "black"
+        assert item.category == "sleepwear"
+
+    def test_a_real_listing_keeps_its_full_title(self) -> None:
+        """The garment name must survive; stripping 'Size Knit' would gut it."""
+        item = canonicalize(parse_pasted_text(self.REAL_POSHMARK)[0])
+        assert item is not None
+        assert "Knit" in item.title
+        assert "Sleepwear" in item.title
+
     def test_mixed_links_and_free_text_import_together(self) -> None:
         items = parse_pasted_text(f"{self.POSHMARK}\nNike hoodie grey size M\n")
         assert len(items) == 2
