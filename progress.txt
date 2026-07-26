@@ -120,10 +120,44 @@ capture is the link a buyer already has open.
   generic heuristic means being wrong about one platform costs a fallback to
   plain text, not a failure. Worth confirming against a real pasted link.
 
+## Session: Persistence (US-016)
+Postgres/SQLAlchemy storage behind the existing repository interface, plus
+Alembic migrations.
+
+**What was built**
+- `src/database/`: ORM models, async engine/session factory, and mappers that
+  translate rows to and from domain models.
+- `SqlOfferRepository` alongside `InMemoryOfferRepository`, selected by the new
+  `PERSISTENCE` setting.
+- Alembic migration `0001` with the initial schema, verified up and down.
+- 290 tests, 97% coverage.
+
+**Learnings for future iterations:**
+- The interface had to go **sync -> async**. The PRD called this "a swap, not a
+  rewrite", which was optimistic: a sync repository would mean blocking database
+  calls inside async handlers. Callers updated: routes, the seller-offer
+  connector, and the tests.
+- The single most valuable test here is the **contract suite**: one set of cases
+  parametrized over both implementations. It caught real divergence during
+  development, and it is what makes the interface claim true rather than
+  aspirational.
+- **SQLite drops tzinfo** even on `DateTime(timezone=True)`. A naive timestamp
+  read back then blows up `is_open()` against an aware `now`. `mappers._aware`
+  re-attaches UTC; expiry filtering happens in Python for that reason, while
+  status filtering stays in SQL to bound the rows loaded.
+- In-memory SQLite needs `StaticPool`, or each connection gets its own blank
+  database and the schema vanishes between statements.
+- Persisting the seller connector exposed an **N+1**: it fetched every live
+  offer, then looked up each one's request. Fine against a dict, terrible
+  against a database. Replaced with `live_offers_for_item`, a single JOIN.
+- `test_migration_matches_the_orm_models` compares a migrated schema against
+  `Base.metadata.create_all`. Cheap, and it is the only thing standing between
+  us and silent migration drift.
+
 ## Next Steps
-- US-016: persistence. `OfferRepository` is already an interface, so a Postgres
-  implementation is a swap rather than a rewrite. Everything is in-memory today,
-  which is the single biggest gap before this can run for real.
-- US-017: authentication and per-user scoping.
+- ~~US-016: persistence.~~ Done. `OfferRepository` is already an interface, so a Postgres
+  implementation is a swap rather than a rewrite. NOTE: this proved optimistic —
+  the interface also had to become async. See the persistence session above.
+- US-017: authentication and per-user scoping. Now unblocked by persistence.
 - US-020: the buyer frontend. The API already returns per-result `reasons`
   specifically so the UI can explain a ranking instead of hiding it.

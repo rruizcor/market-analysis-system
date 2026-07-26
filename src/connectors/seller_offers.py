@@ -31,12 +31,7 @@ class SellerOfferConnector(MarketplaceConnector):
 
         Offers are tied to a buyer request, and a request carries the canonical
         item, so we filter on the item id rather than re-running text search
-        over the offer pool.
+        over the offer pool. The repository resolves this in a single query.
         """
-        listings: list[Listing] = []
-        for offer in self._repository.live_offers():
-            request = self._repository.get_request(offer.request_id)
-            if request is None or request.item.id != query.item.id:
-                continue
-            listings.append(offer.to_listing())
-        return listings[: query.limit]
+        offers = await self._repository.live_offers_for_item(query.item.id)
+        return [offer.to_listing() for offer in offers][: query.limit]

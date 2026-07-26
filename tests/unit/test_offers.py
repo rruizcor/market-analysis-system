@@ -13,7 +13,7 @@ from src.models.offers import (
     SellerOffer,
 )
 from src.models.wishlist import CanonicalItem
-from src.services.offers import InMemoryOfferRepository
+from src.services.offers import OfferRepository
 
 
 @pytest.fixture
@@ -93,48 +93,132 @@ class TestSellerOffer:
         assert offer.to_listing().url == f"/offers/{offer.id}"
 
 
-class TestInMemoryRepository:
-    @pytest.fixture
-    def repo(self) -> InMemoryOfferRepository:
-        return InMemoryOfferRepository()
+class TestOfferRepositoryContract:
+    """One suite, both implementations.
 
-    def test_round_trips_a_request(
-        self, repo: InMemoryOfferRepository, request_obj: BuyerRequest
+    Every case runs against the in-memory store and against SQLite. That is the
+    point of the interface: swapping persistence must not change behavior, and
+    the only way to know is to hold both to the same tests.
+    """
+
+    async def test_round_trips_a_request(
+        self, repo: OfferRepository, request_obj: BuyerRequest
     ) -> None:
-        repo.add_request(request_obj)
-        assert repo.get_request(request_obj.id) == request_obj
-        assert repo.open_requests() == [request_obj]
+        await repo.add_request(request_obj)
+        assert await repo.get_request(request_obj.id) == request_obj
+        assert await repo.open_requests() == [request_obj]
 
-    def test_offers_require_a_known_request(
-        self, repo: InMemoryOfferRepository, seller: SellerRef
+    async def test_unknown_request_is_none(self, repo: OfferRepository) -> None:
+        assert await repo.get_request("ghost") is None
+
+    async def test_offers_require_a_known_request(
+        self, repo: OfferRepository, seller: SellerRef
     ) -> None:
         with pytest.raises(KeyError, match="unknown request"):
-            repo.add_offer(make_offer("ghost-request", seller))
+            await repo.add_offer(make_offer("ghost-request", seller))
 
-    def test_lists_offers_for_a_request(
-        self, repo: InMemoryOfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    async def test_lists_offers_for_a_request(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
     ) -> None:
-        repo.add_request(request_obj)
-        offer = repo.add_offer(make_offer(request_obj.id, seller))
-        assert repo.offers_for_request(request_obj.id) == [offer]
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        assert await repo.offers_for_request(request_obj.id) == [offer]
 
-    def test_declined_offers_drop_out_of_live(
-        self, repo: InMemoryOfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    async def test_declined_offers_drop_out_of_live(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
     ) -> None:
-        repo.add_request(request_obj)
-        offer = repo.add_offer(make_offer(request_obj.id, seller))
-        repo.set_offer_status(offer.id, OfferStatus.DECLINED)
-        assert repo.live_offers() == []
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        await repo.set_offer_status(offer.id, OfferStatus.DECLINED)
+        assert await repo.live_offers() == []
 
-    def test_status_update_on_unknown_offer_returns_none(
-        self, repo: InMemoryOfferRepository
+    async def test_accepting_an_offer_persists_the_status(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
     ) -> None:
-        assert repo.set_offer_status("ghost", OfferStatus.ACCEPTED) is None
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        updated = await repo.set_offer_status(offer.id, OfferStatus.ACCEPTED)
+        assert updated is not None
+        assert updated.status == OfferStatus.ACCEPTED
+        stored = await repo.offers_for_request(request_obj.id)
+        assert stored[0].status == OfferStatus.ACCEPTED
 
-    def test_expired_requests_leave_open_requests(
-        self, repo: InMemoryOfferRepository, request_obj: BuyerRequest
+    async def test_status_update_on_unknown_offer_returns_none(
+        self, repo: OfferRepository
     ) -> None:
-        repo.add_request(
+        assert await repo.set_offer_status("ghost", OfferStatus.ACCEPTED) is None
+
+    async def test_expired_requests_leave_open_requests(
+        self, repo: OfferRepository, request_obj: BuyerRequest
+    ) -> None:
+        await repo.add_request(
             request_obj.model_copy(update={"expires_at": datetime.now(UTC) - timedelta(days=1)})
         )
-        assert repo.open_requests() == []
+        assert await repo.open_requests() == []
+
+    async def test_fulfilled_requests_leave_open_requests(
+        self, repo: OfferRepository, request_obj: BuyerRequest
+    ) -> None:
+        await repo.add_request(request_obj.model_copy(update={"fulfilled": True}))
+        assert await repo.open_requests() == []
+
+    async def test_live_offers_for_item_finds_matching_bids(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        found = await repo.live_offers_for_item(request_obj.item.id)
+        assert [entry.id for entry in found] == [offer.id]
+
+    async def test_live_offers_for_item_excludes_other_items(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        await repo.add_offer(make_offer(request_obj.id, seller))
+        assert await repo.live_offers_for_item("some-other-item") == []
+
+    async def test_live_offers_for_item_excludes_declined_bids(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        await repo.set_offer_status(offer.id, OfferStatus.DECLINED)
+        assert await repo.live_offers_for_item(request_obj.item.id) == []
+
+    async def test_expired_offers_are_not_live(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        await repo.add_offer(
+            make_offer(
+                request_obj.id, seller, expires_at=datetime.now(UTC) - timedelta(hours=1)
+            )
+        )
+        assert await repo.live_offers() == []
+
+    async def test_money_survives_the_round_trip_exactly(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        """Prices are stored as minor units, so nothing drifts through the DB."""
+        await repo.add_request(request_obj)
+        await repo.add_offer(
+            make_offer(
+                request_obj.id,
+                seller,
+                price=Money.from_dollars("19.99"),
+                shipping=Money.from_dollars("7.97"),
+            )
+        )
+        stored = (await repo.offers_for_request(request_obj.id))[0]
+        assert stored.price == Money.from_dollars("19.99")
+        assert stored.shipping == Money.from_dollars("7.97")
+        assert stored.to_listing().landed_cost == Money.from_dollars("27.96")
+
+    async def test_canonical_item_survives_the_round_trip(
+        self, repo: OfferRepository, request_obj: BuyerRequest
+    ) -> None:
+        """The buyer's whole intent must come back intact, not just its id."""
+        await repo.add_request(request_obj)
+        stored = await repo.get_request(request_obj.id)
+        assert stored is not None
+        assert stored.item == request_obj.item

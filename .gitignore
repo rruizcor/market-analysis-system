@@ -81,3 +81,7 @@ credentials.json
 
 # Local virtualenv
 venv/
+
+# Local databases
+*.db
+*.sqlite3

@@ -1,0 +1,143 @@
+"""Translation between ORM rows and domain models.
+
+Kept in one place so the domain layer never imports SQLAlchemy and the ORM
+never imports Pydantic. Both directions are total: every row maps to a valid
+domain object, and vice versa.
+"""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from src.database.models import BuyerRequestRow, SellerOfferRow
+from src.models.common import Condition, Money, SellerRef
+from src.models.offers import BuyerRequest, OfferStatus, SellerOffer
+from src.models.wishlist import CanonicalItem, WishlistSourceType
+
+
+def _aware(value: datetime) -> datetime:
+    """Force UTC awareness on a timestamp read back from the database.
+
+    SQLite drops timezone information even on a ``DateTime(timezone=True)``
+    column, so a naive value here means UTC — comparing it against an aware
+    ``datetime.now(UTC)`` would otherwise raise.
+    """
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def _money(cents: int | None, currency: str | None) -> Money | None:
+    if cents is None:
+        return None
+    return Money(amount_cents=cents, currency=currency or "USD")
+
+
+def request_to_row(request: BuyerRequest) -> BuyerRequestRow:
+    item = request.item
+    return BuyerRequestRow(
+        id=request.id,
+        buyer_id=request.buyer_id,
+        created_at=request.created_at,
+        expires_at=request.expires_at,
+        fulfilled=request.fulfilled,
+        item_id=item.id,
+        item_title=item.title,
+        item_keywords=list(item.keywords),
+        item_brand=item.brand,
+        item_category=item.category,
+        item_size=item.size,
+        item_color=item.color,
+        item_condition_floor=item.condition_floor.value,
+        item_max_price_cents=item.max_price.amount_cents if item.max_price else None,
+        item_max_price_currency=item.max_price.currency if item.max_price else None,
+        item_reference_price_cents=(
+            item.reference_price.amount_cents if item.reference_price else None
+        ),
+        item_reference_price_currency=(
+            item.reference_price.currency if item.reference_price else None
+        ),
+        item_quantity=item.quantity,
+        item_source=item.source.value,
+        item_source_url=item.source_url,
+    )
+
+
+def row_to_request(row: BuyerRequestRow) -> BuyerRequest:
+    return BuyerRequest(
+        id=row.id,
+        buyer_id=row.buyer_id,
+        created_at=_aware(row.created_at),
+        expires_at=_aware(row.expires_at),
+        fulfilled=row.fulfilled,
+        item=CanonicalItem(
+            id=row.item_id,
+            title=row.item_title,
+            keywords=list(row.item_keywords or []),
+            brand=row.item_brand,
+            category=row.item_category,
+            size=row.item_size,
+            color=row.item_color,
+            condition_floor=Condition(row.item_condition_floor),
+            max_price=_money(row.item_max_price_cents, row.item_max_price_currency),
+            reference_price=_money(
+                row.item_reference_price_cents, row.item_reference_price_currency
+            ),
+            quantity=row.item_quantity,
+            source=WishlistSourceType(row.item_source),
+            source_url=row.item_source_url,
+        ),
+    )
+
+
+def offer_to_row(offer: SellerOffer) -> SellerOfferRow:
+    return SellerOfferRow(
+        id=offer.id,
+        request_id=offer.request_id,
+        status=offer.status.value,
+        created_at=offer.created_at,
+        expires_at=offer.expires_at,
+        seller_id=offer.seller.id,
+        seller_display_name=offer.seller.display_name,
+        seller_platform=offer.seller.platform,
+        seller_rating=offer.seller.rating,
+        seller_sales_count=offer.seller.sales_count,
+        seller_verified=offer.seller.verified,
+        title=offer.title,
+        price_cents=offer.price.amount_cents,
+        price_currency=offer.price.currency,
+        shipping_cents=offer.shipping.amount_cents,
+        shipping_currency=offer.shipping.currency,
+        condition=offer.condition.value,
+        brand=offer.brand,
+        size=offer.size,
+        color=offer.color,
+        url=offer.url,
+        image_url=offer.image_url,
+        message=offer.message,
+    )
+
+
+def row_to_offer(row: SellerOfferRow) -> SellerOffer:
+    return SellerOffer(
+        id=row.id,
+        request_id=row.request_id,
+        status=OfferStatus(row.status),
+        created_at=_aware(row.created_at),
+        expires_at=_aware(row.expires_at),
+        seller=SellerRef(
+            id=row.seller_id,
+            display_name=row.seller_display_name,
+            platform=row.seller_platform,
+            rating=row.seller_rating,
+            sales_count=row.seller_sales_count,
+            verified=row.seller_verified,
+        ),
+        title=row.title,
+        price=Money(amount_cents=row.price_cents, currency=row.price_currency),
+        shipping=Money(amount_cents=row.shipping_cents, currency=row.shipping_currency),
+        condition=Condition(row.condition),
+        brand=row.brand,
+        size=row.size,
+        color=row.color,
+        url=row.url,
+        image_url=row.image_url,
+        message=row.message,
+    )

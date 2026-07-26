@@ -1,8 +1,9 @@
 """FastAPI dependency wiring.
 
-The offer repository is a process singleton so the seller side keeps state
-across requests; swapping in a database implementation means changing this one
-function.
+The offer repository is a process singleton chosen by the ``PERSISTENCE``
+setting. Both implementations satisfy the same async interface, so nothing
+downstream — routes, the seller-offer connector, the sourcing pipeline — knows
+or cares which one is in use.
 """
 from __future__ import annotations
 
@@ -10,13 +11,22 @@ from functools import lru_cache
 
 from config.settings import Settings, get_settings
 from src.connectors.registry import ConnectorRegistry, build_default_registry
-from src.services.offers import InMemoryOfferRepository, OfferRepository
+from src.core.logging import get_logger
+from src.database.session import create_session_factory, engine_from_settings
+from src.services.offers import InMemoryOfferRepository, OfferRepository, SqlOfferRepository
 from src.services.sourcing import SourcingService
 from src.wishlist.importer import WishlistImporter
+
+logger = get_logger(__name__)
 
 
 @lru_cache(maxsize=1)
 def get_offer_repository() -> OfferRepository:
+    settings = get_settings()
+    if settings.uses_database:
+        logger.info("using database persistence")
+        return SqlOfferRepository(create_session_factory(engine_from_settings(settings)))
+    logger.warning("using in-memory persistence — state resets on restart")
     return InMemoryOfferRepository()
 
 

@@ -142,10 +142,33 @@ ids (`/us/item/m12345678`) that carry no product name; such a link is reported
 in `skipped` rather than imported as a nonsense item, unless the buyer typed
 something alongside it.
 
+## Persistence
+
+Buyer requests and seller offers live behind one async `OfferRepository`
+interface with two implementations, selected by the `PERSISTENCE` setting:
+
+| `PERSISTENCE` | Backend | Notes |
+|---|---|---|
+| `memory` (default) | Process-local dict | No database needed. **Resets on restart.** |
+| `database` | PostgreSQL via SQLAlchemy async | Durable. Run migrations first. |
+
+```bash
+docker-compose up -d db
+alembic upgrade head
+PERSISTENCE=database uvicorn src.main:app --reload
+```
+
+The same contract test suite runs against both implementations, so swapping
+backends cannot change behavior. A separate test asserts the Alembic migration
+produces exactly the schema the ORM models declare, so the two cannot drift.
+
+Nothing downstream — routes, the seller-offer connector, the sourcing pipeline —
+knows which backend is in use.
+
 ## Development
 
 ```bash
-pytest              # 213 tests
+pytest              # 290 tests
 mypy src config     # strict
 ruff check src config tests
 ```
@@ -159,8 +182,10 @@ src/
 ├── ranking/       Rank scoring
 ├── connectors/    Connector contract, registry, mock/eBay/partner/seller-offer
 ├── wishlist/      Paste, CSV, and public Amazon import
-├── services/      Sourcing pipeline, offer repository
+├── services/      Sourcing pipeline, offer repositories
+├── database/      ORM models, session factory, domain mappers
 └── api/           Routes, schemas, dependency wiring
+alembic/           Migrations
 config/settings.py All configuration from environment variables
 prd.json           Roadmap as user stories (Ralph loop format)
 ```
@@ -168,9 +193,9 @@ prd.json           Roadmap as user stories (Ralph loop format)
 ## Roadmap
 
 `prd.json` tracks the full backlog. The sourcing pipeline, connector layer,
-wishlist import, HTTP API, and the seller bidding layer are implemented. The
-main gaps before this is a product: persistence (everything is in-memory),
-authentication, payments and escrow, and a frontend.
+wishlist import, HTTP API, the seller bidding layer, and persistence are
+implemented. The main gaps before this is a product: authentication, payments
+and escrow, a frontend, and live marketplace coverage beyond eBay.
 
 ## License
 

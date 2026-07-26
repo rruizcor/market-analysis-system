@@ -1,14 +1,19 @@
 """Shared test fixtures."""
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
 
 from config.settings import Settings
 from src.connectors.registry import ConnectorRegistry, build_default_registry
+from src.database.session import create_all, create_engine, create_session_factory
 from src.models.common import Condition, Money, SellerRef
 from src.models.listing import Listing
 from src.models.wishlist import CanonicalItem
-from src.services.offers import InMemoryOfferRepository
+from src.services.offers import InMemoryOfferRepository, OfferRepository, SqlOfferRepository
+
+SQLITE_MEMORY_URL = "sqlite+aiosqlite:///:memory:"
 
 
 @pytest.fixture
@@ -25,6 +30,25 @@ def settings() -> Settings:
 @pytest.fixture
 def repository() -> InMemoryOfferRepository:
     return InMemoryOfferRepository()
+
+
+@pytest.fixture(params=["memory", "sqlite"])
+async def repo(request: pytest.FixtureRequest) -> AsyncIterator[OfferRepository]:
+    """Yields each repository implementation in turn.
+
+    Contract tests using this fixture run twice, so the in-memory store and the
+    database are held to identical behavior.
+    """
+    if request.param == "memory":
+        yield InMemoryOfferRepository()
+        return
+
+    engine = create_engine(SQLITE_MEMORY_URL)
+    await create_all(engine)
+    try:
+        yield SqlOfferRepository(create_session_factory(engine))
+    finally:
+        await engine.dispose()
 
 
 @pytest.fixture

@@ -252,8 +252,8 @@
         "docker-compose brings up a database the app connects to"
       ],
       "priority": 16,
-      "passes": false,
-      "notes": "The interface already exists; this is a swap, not a rewrite. Biggest gap before production."
+      "passes": true,
+      "notes": "Interface was sync; it is now async, since blocking DB calls inside async handlers would stall the event loop. One contract test suite runs against both the in-memory and SQL implementations."
     },
     {
       "id": "US-017",

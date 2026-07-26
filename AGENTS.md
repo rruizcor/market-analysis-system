@@ -105,6 +105,30 @@ with few candidates a $10 gap swung the price term across its whole range and
 an off-brand item beat an exact match. See
 `test_exact_match_beats_a_slightly_cheaper_near_miss`. Do not revert to min-max.
 
+### Persistence
+
+- `OfferRepository` is **async**. Never add a sync method: a blocking database
+  call inside an async handler stalls the event loop.
+- Two implementations, chosen by `PERSISTENCE` (`memory` | `database`). Any new
+  method must be implemented on **both**, and covered by the shared contract
+  suite in `tests/unit/test_offers.py`, which runs every case against each.
+- Domain models never import SQLAlchemy; ORM rows never import Pydantic. All
+  translation lives in `src/database/mappers.py`.
+- `CanonicalItem` is normalized into columns, not stored as JSON, because
+  seller-side matching needs to query requests by brand, category, and size.
+- Enums are stored as strings holding the enum's value. A native database enum
+  needs a migration for every new grade or status; a string column does not.
+- Money is stored as integer minor units plus a currency code. No floats.
+- **SQLite drops timezone information** even on `DateTime(timezone=True)`.
+  `mappers._aware` re-attaches UTC on read — without it, comparing a stored
+  timestamp against `datetime.now(UTC)` raises. Expiry is therefore filtered in
+  Python; status is filtered in SQL so loaded rows stay bounded.
+- Adding a query? Prefer a purpose-built repository method over fetching
+  everything and filtering in Python. `live_offers_for_item` exists because the
+  connector's previous fetch-all-then-look-up-each-request was an N+1.
+- Schema changes need an Alembic migration. `test_migration_matches_the_orm_models`
+  fails if the migration and the models drift apart.
+
 ### API
 
 - FastAPI with Pydantic models, async handlers.
@@ -136,8 +160,9 @@ an off-brand item beat an exact match. See
 
 ## Common Gotchas
 
-1. **In-memory state.** The offer repository does not survive a restart. Call
-   `reset_dependencies()` between tests that touch it.
+1. **In-memory is still the default.** `PERSISTENCE=memory` does not survive a
+   restart. Call `reset_dependencies()` between tests that touch it, and set
+   `PERSISTENCE=database` (plus `alembic upgrade head`) for anything durable.
 2. **`Money` is frozen.** Use `model_copy(update=...)`, and never construct a
    negative amount — subtraction clamps at zero.
 3. **The mock connector caches its catalog** via `lru_cache` keyed on the

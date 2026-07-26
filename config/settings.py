@@ -38,6 +38,15 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/rewear"
     redis_url: str = "redis://localhost:6379/0"
 
+    # Where buyer requests and seller offers live: "memory" or "database".
+    # Memory is the default so the app runs with no database at all; it is not
+    # durable and resets on restart.
+    persistence: str = "memory"
+
+    @property
+    def uses_database(self) -> bool:
+        return self.persistence.strip().lower() == "database"
+
     # ------------------------------------------------------------------
     # Marketplace connectors
     # ------------------------------------------------------------------

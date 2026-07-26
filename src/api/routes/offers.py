@@ -23,23 +23,23 @@ async def create_request(payload: BuyerRequestCreate) -> BuyerRequest:
         )
 
     repository = get_offer_repository()
-    return repository.add_request(BuyerRequest(buyer_id=payload.buyer_id, item=item))
+    return await repository.add_request(BuyerRequest(buyer_id=payload.buyer_id, item=item))
 
 
 @router.get("/requests", response_model=list[BuyerRequest])
 async def list_open_requests() -> list[BuyerRequest]:
     """Open requests a reseller can bid against."""
-    return get_offer_repository().open_requests()
+    return await get_offer_repository().open_requests()
 
 
 @router.get("/requests/{request_id}", response_model=BuyerRequestWithOffers)
 async def get_request(request_id: str) -> BuyerRequestWithOffers:
     repository = get_offer_repository()
-    request = repository.get_request(request_id)
+    request = await repository.get_request(request_id)
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
     return BuyerRequestWithOffers(
-        request=request, offers=repository.offers_for_request(request_id)
+        request=request, offers=await repository.offers_for_request(request_id)
     )
 
 
@@ -55,7 +55,7 @@ async def create_offer(request_id: str, payload: SellerOfferCreate) -> SellerOff
     ``seller_offers`` connector, competing directly with crawled listings.
     """
     repository = get_offer_repository()
-    request = repository.get_request(request_id)
+    request = await repository.get_request(request_id)
     if request is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="request not found")
     if not request.is_open():
@@ -64,13 +64,13 @@ async def create_offer(request_id: str, payload: SellerOfferCreate) -> SellerOff
         )
 
     offer = SellerOffer(request_id=request_id, **payload.model_dump())
-    return repository.add_offer(offer)
+    return await repository.add_offer(offer)
 
 
 @router.post("/offers/{offer_id}/accept", response_model=SellerOffer)
 async def accept_offer(offer_id: str) -> SellerOffer:
     repository = get_offer_repository()
-    offer = repository.set_offer_status(offer_id, OfferStatus.ACCEPTED)
+    offer = await repository.set_offer_status(offer_id, OfferStatus.ACCEPTED)
     if offer is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="offer not found")
     return offer
@@ -79,7 +79,7 @@ async def accept_offer(offer_id: str) -> SellerOffer:
 @router.post("/offers/{offer_id}/decline", response_model=SellerOffer)
 async def decline_offer(offer_id: str) -> SellerOffer:
     repository = get_offer_repository()
-    offer = repository.set_offer_status(offer_id, OfferStatus.DECLINED)
+    offer = await repository.set_offer_status(offer_id, OfferStatus.DECLINED)
     if offer is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="offer not found")
     return offer

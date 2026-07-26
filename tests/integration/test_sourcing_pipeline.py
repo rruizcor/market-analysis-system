@@ -213,9 +213,9 @@ class TestSellerOffersCompete:
         item = parse_item_text("Lululemon Align leggings, size 6, black, under $60")
         assert item is not None
 
-        repository.add_request(BuyerRequest(buyer_id="buyer-1", item=item))
-        request = repository.open_requests()[0]
-        repository.add_offer(
+        await repository.add_request(BuyerRequest(buyer_id="buyer-1", item=item))
+        request = (await repository.open_requests())[0]
+        await repository.add_offer(
             SellerOffer(
                 request_id=request.id,
                 seller=SellerRef(
@@ -249,9 +249,9 @@ class TestSellerOffersCompete:
         other = CanonicalItem(title="Carhartt Detroit jacket", brand="carhartt", size="l")
         assert wanted is not None
 
-        repository.add_request(BuyerRequest(buyer_id="buyer-1", item=other))
-        other_request = repository.open_requests()[0]
-        repository.add_offer(
+        await repository.add_request(BuyerRequest(buyer_id="buyer-1", item=other))
+        other_request = (await repository.open_requests())[0]
+        await repository.add_offer(
             SellerOffer(
                 request_id=other_request.id,
                 seller=SellerRef(id="s", display_name="S", platform="rewear"),
