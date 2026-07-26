@@ -3,6 +3,11 @@
 The path that always works: no host to fetch, no markup to break, no account
 to connect. Buyers paste one item per line, or upload the CSV that most stores
 already export.
+
+A pasted line may also be a marketplace listing link. Poshmark, Depop, Vinted
+and eBay carry the product name in the URL slug, so the title is recovered by
+parsing the string — see ``listing_urls``. Buyers can append their own
+constraints after the link ("... size 6 under $50") and both are used.
 """
 from __future__ import annotations
 
@@ -12,6 +17,7 @@ from collections.abc import Sequence
 
 from src.models.common import Money
 from src.models.wishlist import WishlistItem, WishlistSourceType
+from src.wishlist.listing_urls import find_url, parse_listing_url
 
 # Accepted header spellings -> canonical field.
 _HEADER_ALIASES: dict[str, str] = {
@@ -33,6 +39,37 @@ _HEADER_ALIASES: dict[str, str] = {
 }
 
 
+def parse_line(line: str) -> WishlistItem | None:
+    """Turn one pasted line into a raw wishlist item.
+
+    A line may be free text, a marketplace link, or a link followed by the
+    buyer's own constraints. When a link's slug yields a title, it is combined
+    with any text the buyer typed alongside it.
+
+    A link whose slug carries no title (Mercari's opaque ids) and that has no
+    accompanying text is returned verbatim, so canonicalization rejects it and
+    the importer reports it as skipped rather than importing a URL as a product.
+    """
+    stripped = line.strip()
+    if not stripped:
+        return None
+
+    url = find_url(stripped)
+    if url is None:
+        return WishlistItem(raw_title=stripped, source=WishlistSourceType.MANUAL)
+
+    parsed = parse_listing_url(url)
+    remainder = stripped.replace(url, " ").strip(" \t-|,")
+    pieces = [piece for piece in (parsed.title if parsed else None, remainder) if piece]
+    raw_title = " ".join(pieces).strip() or stripped
+
+    return WishlistItem(
+        raw_title=raw_title,
+        source=WishlistSourceType.MANUAL,
+        source_url=url,
+    )
+
+
 def parse_pasted_text(text: str, *, max_items: int = 100) -> list[WishlistItem]:
     """One item per line. Blank lines and '#' comments are ignored."""
     items: list[WishlistItem] = []
@@ -40,7 +77,9 @@ def parse_pasted_text(text: str, *, max_items: int = 100) -> list[WishlistItem]:
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        items.append(WishlistItem(raw_title=stripped, source=WishlistSourceType.MANUAL))
+        item = parse_line(stripped)
+        if item is not None:
+            items.append(item)
         if len(items) >= max_items:
             break
     return items

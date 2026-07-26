@@ -24,8 +24,12 @@
 - Quality gates: `pytest`, `mypy src config` (strict), `ruff check src config tests`.
 
 ## Scope Boundaries (do not widen without a product decision)
-- Wishlist import covers public Amazon URLs, pasted text, and CSV only. No live
-  cart reading, no signed-in session capture, no credential storage.
+- Wishlist import covers public Amazon URLs, pasted text, pasted marketplace
+  listing links, and CSV only. No live cart reading, no signed-in session
+  capture, no credential storage.
+- Listing links are **parsed, never fetched**. `listing_urls.py` recovers a
+  title from the URL slug with string operations only. Fetching the page to read
+  the title would turn a zero-request feature into scraping.
 - `validate_wishlist_url` is an SSRF guard as well as a product constraint — the
   URL is user-supplied and fetched server-side. Keep the allowlists intact.
 - Poshmark and Mercari have no public search API; scraping them violates their
@@ -84,6 +88,37 @@ US-015 as a working vertical slice.
   between tests that touch it.
 - FastAPI's `TestClient` emits a Starlette deprecation warning about httpx in
   this environment. It is cosmetic and unrelated to application code.
+
+## Session: Marketplace listing-link paste (US-031)
+Neither Poshmark nor Mercari offers a likes/cart export — only third-party
+scraper extensions, which carry the same terms-of-service problem and put the
+*buyer's* account at risk. The legitimate route (a CCPA/GDPR data request) has a
+30-45 day turnaround, which is unusable for onboarding. So the demand-side
+capture is the link a buyer already has open.
+
+**What was built**
+- `src/wishlist/listing_urls.py`: recovers a product title from a URL slug using
+  string parsing only. No HTTP request is made.
+- Paste import accepts a link, a link plus buyer constraints, or free text.
+- `clean_title` strips URLs, so a title-less link reduces to an empty title and
+  is reported as skipped rather than imported as a URL-named product.
+- 40 new tests; 252 total, 97% coverage.
+
+**Learnings for future iterations:**
+- Title extraction is a **generic slug heuristic**, not a regex per marketplace.
+  Per-platform patterns break whenever a platform changes its URLs. The generic
+  version handles Poshmark, Depop, Vinted, and eBay — and unknown marketplaces —
+  and degrades to "no title" instead of guessing wrong. `_PLATFORMS` is for
+  labeling only; never gate parsing on it.
+- The id-stripping rule matters: short numbers must survive ("Size 6", "25 inch")
+  while long ones are dropped (12-digit eBay ids, 24-char hex ObjectIds).
+- eBay puts a bare item id in the last path segment, so extraction has to walk
+  segments backwards rather than only reading the last one.
+- Poshmark returns **403 to automated fetches**, which independently confirms
+  that parsing rather than fetching is the right design.
+- I could not verify Poshmark's exact slug format from public sources; the
+  generic heuristic means being wrong about one platform costs a fallback to
+  plain text, not a failure. Worth confirming against a real pasted link.
 
 ## Next Steps
 - US-016: persistence. `OfferRepository` is already an interface, so a Postgres

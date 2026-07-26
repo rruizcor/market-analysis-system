@@ -96,6 +96,63 @@ class TestPastedText:
         assert len(items) == 10
 
 
+class TestPastedListingUrls:
+    """Pasting a marketplace link, which is how buyers actually shop."""
+
+    POSHMARK = (
+        "https://poshmark.com/listing/"
+        "Lululemon-Align-Leggings-Black-Size-6-5f3a1b2c3d4e5f6a7b8c9d0e"
+    )
+    MERCARI = "https://www.mercari.com/us/item/m12345678/"
+
+    def test_a_pasted_link_becomes_a_titled_item(self) -> None:
+        items = parse_pasted_text(self.POSHMARK)
+        assert len(items) == 1
+        assert items[0].raw_title == "Lululemon Align Leggings Black Size 6"
+        assert items[0].source_url == self.POSHMARK
+
+    def test_a_pasted_link_parses_into_attributes(self) -> None:
+        """End of the point: a bare URL yields a fully structured search intent."""
+        item = canonicalize(parse_pasted_text(self.POSHMARK)[0])
+        assert item is not None
+        assert item.brand == "lululemon"
+        assert item.size == "6"
+        assert item.color == "black"
+        assert item.category == "leggings"
+
+    def test_buyer_constraints_after_a_link_are_kept(self) -> None:
+        items = parse_pasted_text(f"{self.POSHMARK} under $50")
+        item = canonicalize(items[0])
+        assert item is not None
+        assert item.brand == "lululemon"
+        assert item.max_price == Money.from_dollars(50)
+
+    def test_constraints_survive_a_titleless_link(self) -> None:
+        """Mercari carries no title, so the buyer's own words carry the item."""
+        items = parse_pasted_text(f"{self.MERCARI} lululemon align leggings size 6")
+        item = canonicalize(items[0])
+        assert item is not None
+        assert item.brand == "lululemon"
+        assert item.size == "6"
+        assert item.source_url == self.MERCARI
+
+    def test_a_bare_titleless_link_is_not_imported_as_a_product(self) -> None:
+        """A raw URL must never become a wishlist item with a URL for a name."""
+        assert canonicalize(parse_pasted_text(self.MERCARI)[0]) is None
+
+    def test_url_tokens_never_leak_into_keywords(self) -> None:
+        item = canonicalize(parse_pasted_text(f"{self.POSHMARK} under $50")[0])
+        assert item is not None
+        assert not any(
+            token in item.keywords for token in ("https", "poshmark", "com", "listing")
+        )
+
+    def test_mixed_links_and_free_text_import_together(self) -> None:
+        items = parse_pasted_text(f"{self.POSHMARK}\nNike hoodie grey size M\n")
+        assert len(items) == 2
+        assert items[1].source_url is None
+
+
 class TestCsvImport:
     def test_parses_standard_headers(self) -> None:
         items = parse_csv("title,price,quantity\nNike hoodie grey M,45.00,2\n")

@@ -103,14 +103,44 @@ credential shrinks the result set instead of breaking sourcing.
 
 ## Wishlist import
 
-Three sources, none of which touch a buyer's credentials:
+Four sources, none of which touch a buyer's credentials:
 
 - **Paste** — one item per line: `Lululemon Align leggings, size 6, black, under $60`
+- **Marketplace links** — paste a Poshmark, Depop, Vinted, or eBay listing URL
 - **CSV** — most stores export one; common header spellings are accepted
 - **Public Amazon URL** — a list the buyer has deliberately made public
 
 Reading live carts or signed-in sessions is intentionally out of scope; see
 AGENTS.md for the reasoning.
+
+### Pasting marketplace links
+
+Neither Poshmark nor Mercari offers a likes/cart export, so the practical way in
+is the link a buyer already has open. Most resale platforms put the product name
+straight into the URL:
+
+```
+poshmark.com/listing/Lululemon-Align-Leggings-Black-Size-6-<id>
+                     ^------------- the title is right here -------^
+```
+
+That title is recovered by **string parsing alone** — no HTTP request is made,
+nothing is crawled, and no platform's terms of service are implicated. The
+recovered title then flows through the same parser as typed text, so a bare link
+yields brand, size, color, and category.
+
+Buyers can append their own constraints, and both are used:
+
+```
+https://poshmark.com/listing/Lululemon-Align-Leggings-Black-Size-6-<id> under $60
+https://www.vinted.com/items/987654321-dr-martens-1460-boots-black size 8
+```
+
+Extraction is generic rather than a per-platform regex, so a marketplace we have
+never seen still works if its URLs are shaped the same way. Mercari uses opaque
+ids (`/us/item/m12345678`) that carry no product name; such a link is reported
+in `skipped` rather than imported as a nonsense item, unless the buyer typed
+something alongside it.
 
 ## Development
 

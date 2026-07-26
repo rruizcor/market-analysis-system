@@ -29,12 +29,25 @@ These are product decisions with legal weight. Do not quietly widen them.
 
 ### Wishlist and cart access
 
-Supported: **public Amazon wishlist URLs, pasted text, and CSV upload.**
+Supported: **public Amazon wishlist URLs, pasted text, pasted marketplace
+listing links, and CSV upload.**
 
 Do **not** add: live cart reading, signed-in session capture, credential
 storage, or a browser extension that acts as the buyer. Those put us in custody
 of retail credentials and run against most retailers' terms of service. The
 product works without them.
+
+**Listing links are parsed, never fetched.** `src/wishlist/listing_urls.py`
+recovers a product title from a URL's slug using string operations only. Do not
+"improve" it by fetching the page to read the title — that converts a
+zero-request feature into scraping, which is exactly what the connector layer is
+gated against. Poshmark returns 403 to automated fetches anyway.
+
+Title extraction is deliberately generic (slug heuristic + id stripping) rather
+than a regex per marketplace. Per-platform patterns break whenever a platform
+changes its URLs; the heuristic degrades to "no title", and the caller falls
+back to whatever the buyer typed. `_PLATFORMS` is for labeling only — never gate
+parsing on it.
 
 `validate_wishlist_url` is also an SSRF guard — the URL is user-supplied and
 fetched server-side. Keep the host and scheme allowlists intact.

@@ -20,6 +20,7 @@ from src.matching.normalize import (
 )
 from src.models.common import Condition, Money
 from src.models.wishlist import CanonicalItem, WishlistItem, WishlistSourceType
+from src.wishlist.listing_urls import strip_urls
 
 _SIZE_CLAUSE_RE = re.compile(r"\bsize[:\s]+[\w.]+", re.IGNORECASE)
 _BUDGET_CLAUSE_RE = re.compile(
@@ -32,8 +33,14 @@ _ALPHANUMERIC_RE = re.compile(r"[a-z0-9]", re.IGNORECASE)
 
 
 def clean_title(text: str) -> str:
-    """Strip size and budget clauses so the title is pure product description."""
-    without_budget = _BUDGET_CLAUSE_RE.sub(" ", text)
+    """Strip URLs, size clauses, and budget clauses from a product description.
+
+    Removing URLs here means a bare pasted link reduces to an empty title, which
+    ``parse_item_text`` rejects — so a link whose slug carried no product name is
+    reported as skipped instead of imported as a nonsense item.
+    """
+    without_urls = strip_urls(text)
+    without_budget = _BUDGET_CLAUSE_RE.sub(" ", without_urls)
     without_price = _PRICE_RE.sub(" ", without_budget)
     without_size = _SIZE_CLAUSE_RE.sub(" ", without_price)
     tidied = _PUNCT_GAP_RE.sub(" ", without_size)

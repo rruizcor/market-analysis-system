@@ -1,7 +1,7 @@
 {
   "project": "rewear",
   "branchName": "claude/secondhand-clothing-marketplace-yh5yu2",
-  "description": "Rewear is a sourcing agent for secondhand clothing. Buyers hand over a wishlist (pasted text, CSV, or a public Amazon wishlist URL); the agent normalizes it into canonical items, searches resale marketplaces for the same or comparable products, and ranks results by match quality, landed cost, and seller trust. Human resellers bid against open buyer requests, and those bids flow through the same connector, matching, and ranking pipeline as crawled inventory. SCOPE BOUNDARIES: wishlist import is limited to sources the buyer can share without surrendering credentials - no live-cart reading, no signed-in session capture. Poshmark and Mercari have no public search API and scraping violates their terms of service, so those connectors stay gated behind partner credentials. SECURITY: all API keys load from environment variables via config/settings.py - NEVER hardcode credentials. See AGENTS.md.",
+  "description": "Rewear is a sourcing agent for secondhand clothing. Buyers hand over a wishlist (pasted text, pasted marketplace listing links, CSV, or a public Amazon wishlist URL); the agent normalizes it into canonical items, searches resale marketplaces for the same or comparable products, and ranks results by match quality, landed cost, and seller trust. Human resellers bid against open buyer requests, and those bids flow through the same connector, matching, and ranking pipeline as crawled inventory. SCOPE BOUNDARIES: wishlist import is limited to sources the buyer can share without surrendering credentials - no live-cart reading, no signed-in session capture. Pasted listing links are parsed for their URL slug, never fetched. Poshmark and Mercari have no public search API and scraping violates their terms of service, so those connectors stay gated behind partner credentials. SECURITY: all API keys load from environment variables via config/settings.py - NEVER hardcode credentials. See AGENTS.md.",
   "userStories": [
     {
       "id": "US-001",
@@ -466,6 +466,23 @@
       "priority": 30,
       "passes": false,
       "notes": "savings_vs_reference is already computed per ranked result."
+    },
+    {
+      "id": "US-031",
+      "title": "Import by pasting a marketplace listing link",
+      "description": "As a buyer, I want to paste a Poshmark or Depop link I am already looking at, so that I can add an item without retyping it or connecting an account.",
+      "acceptanceCriteria": [
+        "A product title is recovered from the URL slug using string parsing only - no HTTP request is ever made",
+        "Trailing and leading identifiers are stripped while short numbers like 'Size 6' are kept",
+        "Extraction is generic, so an unrecognized marketplace still works if its URLs carry a slug",
+        "eBay falls back to the previous path segment when the last one is a bare item id",
+        "A link whose slug carries no title (Mercari opaque ids) is reported as skipped, never imported as a URL-named product",
+        "Buyer constraints typed after a link ('under $50', 'size 8') are parsed alongside the recovered title",
+        "URL tokens never leak into the keyword bag or the title"
+      ],
+      "priority": 31,
+      "passes": true,
+      "notes": "Neither Poshmark nor Mercari offers a likes/cart export, so the pasted link is the practical demand-side capture. Parsed, never fetched - see AGENTS.md."
     }
   ]
 }
