@@ -1,0 +1,48 @@
+<!-- Trimmed reproduction of Amazon's public wishlist markup, used to test the
+     parser without hitting the network. -->
+<div id="wishlist-page">
+  <ul id="g-items" class="a-unordered-list">
+    <li data-id="I1AAA111" data-itemid="I1AAA111" class="g-item-sortable">
+      <div class="a-fixed-right-grid">
+        <h2 id="itemName_I1AAA111" class="a-size-base">
+          <a class="a-link-normal" title="Lululemon Align High-Rise Pant 25&quot; Black Size 6"
+             href="/dp/B0AAA111/ref=lv_ov_lig_dp_it">Lululemon Align High-Rise Pant 25"...</a>
+        </h2>
+        <div class="a-row">
+          <span id="itemPrice_I1AAA111" class="a-price">
+            <span class="a-offscreen">$98.00</span>
+            <span aria-hidden="true">$98<sup>00</sup></span>
+          </span>
+        </div>
+      </div>
+    </li>
+    <li data-id="I2BBB222" data-itemid="I2BBB222" class="g-item-sortable">
+      <div class="a-fixed-right-grid">
+        <h2 id="itemName_I2BBB222" class="a-size-base">
+          <a class="a-link-normal" title="Patagonia Better Sweater Fleece Jacket Women's Medium Grey"
+             href="/dp/B0BBB222">Patagonia Better Sweater Fleece Jacket...</a>
+        </h2>
+        <div class="a-row">
+          <span id="itemPrice_I2BBB222" class="a-price">
+            <span class="a-offscreen">$1,139.00</span>
+          </span>
+        </div>
+      </div>
+    </li>
+    <li data-id="I3CCC333" data-itemid="I3CCC333" class="g-item-sortable">
+      <div class="a-fixed-right-grid">
+        <h2 id="itemName_I3CCC333" class="a-size-base">
+          <a class="a-link-normal" title="Dr. Martens 1460 Originals Boot Black Size 8"
+             href="/dp/B0CCC333">Dr. Martens 1460 Originals Boot...</a>
+        </h2>
+        <!-- Deliberately price-less: Amazon omits price for unavailable items. -->
+      </div>
+    </li>
+    <li data-id="I4DDD444" data-itemid="I4DDD444" class="g-item-sortable">
+      <!-- Deliberately title-less: must be skipped, not imported as an empty row. -->
+      <div class="a-fixed-right-grid">
+        <span class="a-price"><span class="a-offscreen">$25.00</span></span>
+      </div>
+    </li>
+  </ul>
+</div>

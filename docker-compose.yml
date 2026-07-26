@@ -1,13 +1,11 @@
-version: '3.8'
-
 services:
   db:
-    image: timescale/timescaledb:latest-pg15
-    container_name: market_analysis_db
+    image: postgres:15-alpine
+    container_name: rewear_db
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: market_analysis
+      POSTGRES_DB: rewear
     ports:
       - "5432:5432"
     volumes:
@@ -20,7 +18,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: market_analysis_redis
+    container_name: rewear_redis
     ports:
       - "6379:6379"
     volumes:

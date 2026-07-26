@@ -1,6 +1,6 @@
-# Agent Instructions for Market Analysis System
+# Agent Instructions for Rewear
 
-This file contains instructions for AI agents (including Ralph) working on this codebase.
+Instructions for AI agents (including Ralph) working on this codebase.
 
 ## Critical Security Rules
 
@@ -8,98 +8,139 @@ This file contains instructions for AI agents (including Ralph) working on this 
 
 **NEVER hardcode API keys, passwords, or secrets in any file.**
 
-Always follow these rules:
+1. **Environment variables only**: all configuration loads from `config/settings.py`
 
-1. **Environment Variables Only**: All API keys must be loaded from environment variables via `config/settings.py`
-
-2. **Usage Pattern**:
    ```python
    from config.settings import get_settings
 
    settings = get_settings()
-   api_key = settings.alpha_vantage_api_key  # Loaded from ALPHA_VANTAGE_API_KEY env var
+   client_id = settings.ebay_client_id  # from EBAY_CLIENT_ID
    ```
 
-3. **Required Environment Variables**:
-   - `ALPHA_VANTAGE_API_KEY` - Stock price data
-   - `FRED_API_KEY` - Economic indicators
-   - `NEWS_API_KEY` - News articles
-   - `JWT_SECRET_KEY` - Authentication (change in production)
-   - `DATABASE_URL` - PostgreSQL connection string
+2. **Never commit**: `.env` files, real key values, credentials, tokens, `*.pem`, `*.key`
 
-4. **Never Commit**:
-   - `.env` files (already in .gitignore)
-   - Actual API key values
-   - Credentials or tokens
-   - Private keys (*.pem, *.key)
+3. **Tests must not need real keys.** Connectors take credentials via constructor
+   arguments and an injectable `httpx.AsyncClient`, so tests use
+   `httpx.MockTransport` — see `tests/unit/test_connectors.py`.
 
-5. **Testing with API Keys**: When writing tests that need API keys, use mocking:
-   ```python
-   from unittest.mock import patch
+## Scope Boundaries (read before adding a data source)
 
-   @patch.dict(os.environ, {"ALPHA_VANTAGE_API_KEY": "test_key"})
-   def test_something():
-       ...
-   ```
+These are product decisions with legal weight. Do not quietly widen them.
+
+### Wishlist and cart access
+
+Supported: **public Amazon wishlist URLs, pasted text, and CSV upload.**
+
+Do **not** add: live cart reading, signed-in session capture, credential
+storage, or a browser extension that acts as the buyer. Those put us in custody
+of retail credentials and run against most retailers' terms of service. The
+product works without them.
+
+`validate_wishlist_url` is also an SSRF guard — the URL is user-supplied and
+fetched server-side. Keep the host and scheme allowlists intact.
+
+### Marketplace connectors
+
+Poshmark and Mercari have **no public search API**, and scraping them violates
+their terms of service. `src/connectors/resale_partners.py` gates them behind
+partner credentials on purpose. Do not "fix" them by adding a scraper. eBay is
+the reference live connector because its Browse API is public and documented.
 
 ## Project Patterns
 
-### Data Ingestion Clients
+### Adding a connector
 
-All data source clients should:
-1. Accept API key from `config/settings.py`, not as parameter
-2. Handle rate limiting with exponential backoff
-3. Implement proper error handling
-4. Return pandas DataFrames for consistency
+1. Subclass `MarketplaceConnector` (`src/connectors/base.py`); set `name` and
+   `display_name` as `ClassVar`s.
+2. Implement `async def search(self, query: SearchQuery) -> list[Listing]`.
+   Return `[]` for no results — never raise for an empty result set.
+3. Raise `ConnectorError` subclasses for genuine failures. The sourcing service
+   isolates them per-connector and reports them in `connector_errors`.
+4. If it needs credentials, set `requires_credentials = True` and implement
+   `is_configured()`. The registry skips unconfigured connectors with a warning.
+5. Accept an optional `httpx.AsyncClient` so tests can inject a mock transport,
+   and release it in `aclose()`.
+6. Register it in `build_default_registry` (`src/connectors/registry.py`).
 
-Example pattern:
-```python
-from config.settings import get_settings
+Anything satisfying this interface ranks alongside everything else — that is how
+human seller offers compete with crawled inventory
+(`src/connectors/seller_offers.py`).
 
-class AlphaVantageClient:
-    def __init__(self):
-        settings = get_settings()
-        self.api_key = settings.alpha_vantage_api_key
-        if not self.api_key:
-            raise ValueError("ALPHA_VANTAGE_API_KEY not configured")
-```
+### Money
 
-### Database Models
+Always `src.models.common.Money`, never floats. It stores minor units and
+refuses cross-currency arithmetic. Build with `Money.from_dollars(...)`.
+Compare on **landed cost** (price + shipping + tax), not sticker price — that is
+what the buyer actually pays, and budget filtering depends on it.
 
-- Use SQLAlchemy 2.0 async patterns
-- All models inherit from `src/database/base.py`
-- Use Alembic for migrations
-- TimescaleDB hypertables for time-series data
+### Matching
 
-### API Endpoints
+- Normalization lives in `src/matching/normalize.py` and must stay pure and
+  deterministic; matching quality is only debuggable if normalization is.
+- Vocabularies (brands, sizes, colors, categories, condition phrases) live in
+  `src/matching/vocab.py`. Growing them is a data change, not a code change.
+- Scoring rules: only *applicable* signals count toward the weighted average; an
+  attribute the buyer never specified is not scored. An attribute the buyer
+  wants but the listing omits scores a neutral 0.5 — **unstated is uncertain,
+  not wrong**. Only confirmed contradictions trigger the multiplicative gates.
 
-- FastAPI with Pydantic models
-- Async handlers
-- Proper error handling with HTTPException
-- Authentication via JWT tokens
+### Ranking
 
-### Frontend
+Price scoring is a **ratio** (`cheapest / cost`), not min-max normalization.
+This was a real bug: min-max forces the priciest candidate to exactly 0.0, so
+with few candidates a $10 gap swung the price term across its whole range and
+an off-brand item beat an exact match. See
+`test_exact_match_beats_a_slightly_cheaper_near_miss`. Do not revert to min-max.
 
-- React + TypeScript + Vite
-- Tailwind CSS for styling
-- API client in `frontend/src/api/client.ts`
-- Use dev-browser skill for UI verification
+### API
+
+- FastAPI with Pydantic models, async handlers.
+- Request/response bodies in `src/api/schemas.py`; domain models in `src/models/`.
+- Dependency wiring in `src/api/deps.py`. The offer repository is a process
+  singleton — swap `get_offer_repository` for a database implementation.
+- Map `WishlistImportError` to 400, unknown ids to 404.
+
+### Testing
+
+- `asyncio_mode = "auto"`, so async tests need no decorator.
+- Shared fixtures and the `make_listing` helper are in `tests/conftest.py`.
+- Test behavior, not implementation. Each test's name should state the rule it
+  protects; add a docstring when the *why* is not obvious from the name.
 
 ## File Locations
 
 | Component | Location |
-|-----------|----------|
+|---|---|
 | Settings | `config/settings.py` |
-| API Routes | `src/api/routes/` |
-| DB Models | `src/database/` and `src/models/` |
-| Data Clients | `src/data_ingestion/` |
-| Analysis | `src/analysis/` |
-| ML Models | `src/ml/models/` |
-| Tests | `tests/unit/` and `tests/integration/` |
+| Domain models | `src/models/` |
+| Matching + vocab | `src/matching/` |
+| Ranking | `src/ranking/ranker.py` |
+| Connectors | `src/connectors/` |
+| Wishlist import | `src/wishlist/` |
+| Sourcing pipeline | `src/services/sourcing.py` |
+| API routes | `src/api/routes/` |
+| Tests | `tests/unit/`, `tests/integration/` |
 
 ## Common Gotchas
 
-1. **TimescaleDB**: Run `CREATE EXTENSION IF NOT EXISTS timescaledb;` before creating hypertables
-2. **Async SQLAlchemy**: Use `async with` for sessions
-3. **Rate Limits**: Alpha Vantage free tier = 5 calls/min
-4. **CORS**: Frontend runs on port 5173 (Vite default)
+1. **In-memory state.** The offer repository does not survive a restart. Call
+   `reset_dependencies()` between tests that touch it.
+2. **`Money` is frozen.** Use `model_copy(update=...)`, and never construct a
+   negative amount — subtraction clamps at zero.
+3. **The mock connector caches its catalog** via `lru_cache` keyed on the
+   fixture path. Pass a distinct path in tests that need a different catalog.
+4. **Budget filters on landed cost**, so a `$58` item with `$7.97` shipping is
+   correctly excluded by an "under $60" budget.
+5. **Connector timeouts are per-connector**, not per-request; a hung
+   marketplace degrades results rather than failing the call.
+6. **`mypy` runs strict.** New code needs full annotations.
+
+## Quality Gates
+
+```bash
+pytest
+mypy src config
+ruff check src config tests
+```
+
+All three must pass before committing.

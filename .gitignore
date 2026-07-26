@@ -78,3 +78,6 @@ frontend/.cache/
 *.pem
 *.key
 credentials.json
+
+# Local virtualenv
+venv/

@@ -1,23 +1,94 @@
-# Market Analysis System - Progress Log
+# Rewear - Progress Log
 
-## Session: Initial Setup
-- Created project structure
-- Added prd.json with 40 user stories for MVP
-- Set up pyproject.toml with dependencies
-- Created docker-compose.yml for PostgreSQL + TimescaleDB
-- Created basic FastAPI application skeleton
+## Codebase Patterns
+- Money is always `src.models.common.Money` (minor units, no floats). Compare on
+  **landed cost** (price + shipping + tax), never sticker price.
+- Price ranking uses a **ratio** (`cheapest / cost`), not min-max normalization.
+  Min-max forces the priciest candidate to 0.0, so with few candidates a small
+  price gap drowns out the match score. Do not revert it.
+- Matching scores only *applicable* signals. An attribute the buyer never
+  specified is not scored; one they want but the listing omits scores a neutral
+  0.5. **Unstated is uncertain, not wrong.** Only confirmed contradictions gate.
+- Anything implementing `MarketplaceConnector` ranks alongside everything else.
+  That is how human seller offers compete with crawled listings — there is no
+  separate merge path to keep in sync.
+- Connectors never raise for empty results; return `[]`. Real failures raise
+  `ConnectorError` subclasses and are isolated per-connector by the sourcing
+  service into `connector_errors`.
+- Connectors and wishlist sources accept an injectable `httpx.AsyncClient`, so
+  every network path is tested with `httpx.MockTransport` and no live calls.
+- Unconfigured connectors are skipped with a warning, never fatal. A missing key
+  shrinks the result set instead of breaking sourcing.
+- All configuration comes from `config/settings.py`. Never hardcode credentials.
+- `asyncio_mode = "auto"` in pytest, so async tests need no decorator.
+- Quality gates: `pytest`, `mypy src config` (strict), `ruff check src config tests`.
 
-## Session: Security Configuration
-- Created config/settings.py with pydantic-settings for environment variable loading
-- Created AGENTS.md with instructions for handling API keys securely
-- Updated PRD to require environment variables for all API clients
-- All API keys must be loaded from .env via config/settings.py - NEVER hardcoded
+## Scope Boundaries (do not widen without a product decision)
+- Wishlist import covers public Amazon URLs, pasted text, and CSV only. No live
+  cart reading, no signed-in session capture, no credential storage.
+- `validate_wishlist_url` is an SSRF guard as well as a product constraint — the
+  URL is user-supplied and fetched server-side. Keep the allowlists intact.
+- Poshmark and Mercari have no public search API; scraping them violates their
+  terms of service. Their connectors stay gated behind partner credentials.
 
-## Security Rules (IMPORTANT)
-- All API keys loaded from environment variables only
-- .env is in .gitignore - never committed
-- Use config/settings.py get_settings() to access configuration
-- See AGENTS.md for detailed patterns
+---
+
+## Session: Initial Setup (superseded)
+- Created project structure, PRD, and FastAPI skeleton for a stock market
+  analysis system.
+
+## Session: Security Configuration (superseded)
+- Added config/settings.py and AGENTS.md rules for environment-loaded API keys.
+
+## Session: Pivot to Rewear - secondhand clothing sourcing marketplace
+Replaced the stock-analysis project with Rewear, and implemented US-001 through
+US-015 as a working vertical slice.
+
+**What was built**
+- Domain models: `Money` (exact, minor units), `Condition` grade scale,
+  `SellerRef` with trust scoring, `CanonicalItem`, `Listing`, match/rank results,
+  and the seller-side `BuyerRequest` / `SellerOffer`.
+- Matching engine: normalization + controlled vocabularies, similarity
+  primitives, and a weighted-signal matcher with explainable reasons.
+- Ranker blending match quality, landed cost, and seller trust.
+- Connector layer: contract, registry, fixture-backed mock, live eBay Browse API
+  adapter (OAuth2 + token caching), gated Poshmark/Mercari adapters, and the
+  seller-offer connector.
+- Wishlist import: pasted text, CSV, and public Amazon wishlist URL.
+- Sourcing pipeline with concurrent fan-out, per-connector timeouts, failure
+  isolation, and deduplication.
+- HTTP API covering health, connectors, wishlist import, sourcing, and the full
+  buyer-request/seller-offer flow.
+- 213 tests (97% coverage), mypy strict clean, ruff clean.
+
+**Files changed**
+- Added `src/models/`, `src/matching/`, `src/ranking/`, `src/connectors/`,
+  `src/wishlist/`, `src/services/`, `src/api/`, and the test suite.
+- Removed the stock-analysis packages (`src/analysis`, `src/ml`,
+  `src/data_ingestion`, `src/jobs`).
+- Rewrote `config/settings.py`, `src/main.py`, `README.md`, `AGENTS.md`,
+  `prd.json`, `pyproject.toml`, `.env.example`, `docker-compose.yml`.
+
+**Learnings for future iterations:**
+- Two bugs were caught by tests rather than by review: `normalize_size("8.5")`
+  became `"8 5"` because punctuation stripping ran before numeric parsing, and a
+  junk line like `"$$$"` imported as a product. Both are now regression-tested.
+  Half sizes must be parsed *before* general normalization.
+- The ranking model was wrong on its first run in a way unit tests would not have
+  caught in isolation — only running the real pipeline showed an off-brand item
+  beating an exact match. Run the pipeline end to end before trusting a scoring
+  change; `test_exact_match_beats_a_slightly_cheaper_near_miss` now guards it.
+- `lru_cache` on the mock connector's catalog is keyed on the fixture path, so
+  tests needing a different catalog must pass a distinct path.
+- The offer repository is a process singleton; call `reset_dependencies()`
+  between tests that touch it.
+- FastAPI's `TestClient` emits a Starlette deprecation warning about httpx in
+  this environment. It is cosmetic and unrelated to application code.
 
 ## Next Steps
-- Begin with US-001: Initialize project structure with Python backend
+- US-016: persistence. `OfferRepository` is already an interface, so a Postgres
+  implementation is a swap rather than a rewrite. Everything is in-memory today,
+  which is the single biggest gap before this can run for real.
+- US-017: authentication and per-user scoping.
+- US-020: the buyer frontend. The API already returns per-result `reasons`
+  specifically so the UI can explain a ranking instead of hiding it.

@@ -1,709 +1,471 @@
 {
-  "project": "market-analysis-system",
-  "branchName": "feature/market-analysis-mvp",
-  "description": "A comprehensive stock market analysis and prediction system that integrates financial data, geopolitical events, market sentiment, and macroeconomic indicators to generate probabilistic predictions about stock performance. This PRD covers Phase 1 (MVP) focusing on core data pipeline, analysis modules, and basic prediction capabilities. SECURITY: All API keys and secrets MUST be loaded from environment variables via config/settings.py - NEVER hardcode credentials. See AGENTS.md for detailed instructions.",
+  "project": "rewear",
+  "branchName": "claude/secondhand-clothing-marketplace-yh5yu2",
+  "description": "Rewear is a sourcing agent for secondhand clothing. Buyers hand over a wishlist (pasted text, CSV, or a public Amazon wishlist URL); the agent normalizes it into canonical items, searches resale marketplaces for the same or comparable products, and ranks results by match quality, landed cost, and seller trust. Human resellers bid against open buyer requests, and those bids flow through the same connector, matching, and ranking pipeline as crawled inventory. SCOPE BOUNDARIES: wishlist import is limited to sources the buyer can share without surrendering credentials - no live-cart reading, no signed-in session capture. Poshmark and Mercari have no public search API and scraping violates their terms of service, so those connectors stay gated behind partner credentials. SECURITY: all API keys load from environment variables via config/settings.py - NEVER hardcode credentials. See AGENTS.md.",
   "userStories": [
     {
       "id": "US-001",
-      "title": "Initialize project structure with Python backend",
-      "description": "As a developer, I need a well-organized Python project structure so that the codebase is maintainable and scalable.",
+      "title": "Project scaffold with environment-driven configuration",
+      "description": "As a developer, I need a Python project whose every setting comes from the environment, so that no credential is ever committed.",
       "acceptanceCriteria": [
-        "Create project root with src/, tests/, config/, scripts/ directories",
-        "Set up pyproject.toml with dependencies: fastapi, uvicorn, sqlalchemy, pandas, numpy, requests, python-dotenv",
-        "Create requirements.txt from pyproject.toml",
-        "Add .gitignore for Python projects (venv, __pycache__, .env, etc.)",
-        "Create src/main.py with basic FastAPI app skeleton",
-        "Create config/settings.py using pydantic-settings to load ALL config from environment variables (.env file)",
-        "Verify project runs with 'uvicorn src.main:app --reload'"
+        "pyproject.toml declares runtime and dev dependencies for Python 3.11+",
+        "config/settings.py uses pydantic-settings to load all configuration from .env",
+        "Settings expose enabled_connector_list, credential_status(), and get_insecure_defaults()",
+        ".env.example documents every variable with no real values",
+        "ruff and mypy strict are configured and pass"
       ],
       "priority": 1,
-      "passes": false,
-      "notes": "Foundation for all subsequent work"
+      "passes": true,
+      "notes": "Foundation. No API key or database is required to run the default pipeline."
     },
     {
       "id": "US-002",
-      "title": "Set up PostgreSQL database with TimescaleDB extension",
-      "description": "As a developer, I need a time-series optimized database so that I can efficiently store and query historical market data.",
+      "title": "Money, condition, and seller domain primitives",
+      "description": "As a developer, I need exact monetary values and a shared condition scale, so that price comparisons across marketplaces are correct.",
       "acceptanceCriteria": [
-        "Create docker-compose.yml with PostgreSQL 15 + TimescaleDB image",
-        "Configure environment variables for database connection in .env.example",
-        "Create src/database/connection.py with SQLAlchemy async engine setup",
-        "Create src/database/base.py with declarative base class",
-        "Add alembic for database migrations with alembic init",
-        "Verify database container starts and accepts connections",
-        "Create initial migration that enables TimescaleDB extension"
+        "Money stores minor units, rounds half-up, and refuses cross-currency arithmetic",
+        "Money subtraction clamps at zero and comparisons are supported",
+        "Condition is an ordered grade scale where UNKNOWN sits mid-scale",
+        "meets_condition_floor() lets unlabeled listings pass a reasonable floor",
+        "SellerRef.trust_score blends rating with sales volume; unrated sellers score a neutral 0.5"
       ],
       "priority": 2,
-      "passes": false,
-      "notes": "Using Docker for local development simplicity"
+      "passes": true,
+      "notes": "Floats are never used for money anywhere in the codebase."
     },
     {
       "id": "US-003",
-      "title": "Create stock_prices table with hypertable",
-      "description": "As a developer, I need a stock prices table optimized for time-series queries so that I can store OHLCV data efficiently.",
+      "title": "Buyer intent and listing models",
+      "description": "As a developer, I need a canonical representation of what a buyer wants and of what is for sale, so that every source maps onto one shape.",
       "acceptanceCriteria": [
-        "Create src/models/stock_price.py with SQLAlchemy model",
-        "Include columns: time (TIMESTAMPTZ), symbol (VARCHAR), open, high, low, close, volume, adjusted_close",
-        "Create composite index on (symbol, time)",
-        "Create alembic migration that creates table and converts to hypertable",
-        "Add chunk_time_interval of 7 days for hypertable",
-        "Verify migration runs successfully",
-        "Add unit test that inserts and retrieves sample price data"
+        "CanonicalItem carries title, keywords, brand, category, size, color, condition floor, budget, and reference price",
+        "Every attribute except title is optional so unparsed data widens rather than blocks a search",
+        "Listing carries price, shipping, tax, condition, seller, and computes landed_cost",
+        "Listing.key gives a stable identity for deduplication",
+        "MatchResult, RankedListing, and ItemSourcingResult capture scoring output and per-connector errors"
       ],
       "priority": 3,
-      "passes": false,
-      "notes": "Core table for all price-based analysis"
+      "passes": true,
+      "notes": "Landed cost, not sticker price, is the comparison basis throughout."
     },
     {
       "id": "US-004",
-      "title": "Create company_fundamentals table",
-      "description": "As a developer, I need a table to store company fundamental data so that I can perform valuation analysis.",
+      "title": "Text normalization and controlled vocabularies",
+      "description": "As a buyer, I want messy listing titles understood, so that 'lulu lemon' and 'Lululemon' are treated as the same brand.",
       "acceptanceCriteria": [
-        "Create src/models/company_fundamental.py with SQLAlchemy model",
-        "Include columns: symbol, report_date, revenue, earnings, eps, pe_ratio, pb_ratio, debt_to_equity, current_ratio, market_cap, dividend_yield",
-        "Create index on (symbol, report_date)",
-        "Create alembic migration for the table",
-        "Verify migration runs successfully",
-        "Add unit test for CRUD operations"
+        "normalize_text casefolds, strips accents and punctuation, and collapses whitespace",
+        "Brand aliases resolve to canonical names, preferring longer phrases",
+        "Sizes canonicalize across alpha, numeric, half, and denim waist formats",
+        "Colors collapse onto a canonical palette; categories infer from title text",
+        "Condition phrases (NWT, EUC, gently used) map onto the grade scale",
+        "Budget phrasing ('under $60') is extracted from free text",
+        "All functions are pure and deterministic"
       ],
       "priority": 4,
-      "passes": false,
-      "notes": "Quarterly fundamental data storage"
+      "passes": true,
+      "notes": "Vocabularies live in src/matching/vocab.py; growing them is a data change."
     },
     {
       "id": "US-005",
-      "title": "Create news_events table with sentiment fields",
-      "description": "As a developer, I need a table to store news articles with sentiment scores so that I can analyze market sentiment.",
+      "title": "Listing matcher with explainable scoring",
+      "description": "As a buyer, I want results that actually fit, so that a wrong-size item never outranks a correct one.",
       "acceptanceCriteria": [
-        "Create src/models/news_event.py with SQLAlchemy model",
-        "Include columns: id, timestamp, title, content, source, sentiment_score (-1 to 1), impact_score (0 to 1), categories (ARRAY)",
-        "Add related_symbols column as VARCHAR ARRAY",
-        "Create index on timestamp and related_symbols",
-        "Create alembic migration for the table",
-        "Verify migration runs successfully"
+        "Only applicable signals count toward the weighted average",
+        "An attribute the buyer wants but the listing omits scores a neutral 0.5, not zero",
+        "A confirmed size mismatch is near-fatal via a multiplicative gate",
+        "A confirmed brand mismatch is only a haircut, so similar products still surface",
+        "Listing attributes fall back to parsing the title when structured fields are blank",
+        "Every match carries human-readable reasons"
       ],
       "priority": 5,
-      "passes": false,
-      "notes": "Stores news with pre-computed sentiment"
+      "passes": true,
+      "notes": "'Unstated is uncertain, not wrong' is the core rule."
     },
     {
       "id": "US-006",
-      "title": "Create economic_indicators table",
-      "description": "As a developer, I need a table for macroeconomic indicators so that I can incorporate macro factors into predictions.",
+      "title": "Ranking by match, landed cost, and seller trust",
+      "description": "As a buyer, I want the single best way to buy each item, so that I do not have to compare listings myself.",
       "acceptanceCriteria": [
-        "Create src/models/economic_indicator.py with SQLAlchemy model",
-        "Include columns: time, indicator_name, value, country, previous_value, forecast_value, surprise_index",
-        "Create index on (indicator_name, time)",
-        "Create alembic migration for the table",
-        "Verify migration runs successfully",
-        "Add unit test for CRUD operations"
+        "Rank score is a weighted blend of match, price, and seller trust, configurable via env",
+        "Price score is a ratio (cheapest / landed cost), never min-max normalization",
+        "Landed cost includes shipping so cheap items with punishing shipping do not win",
+        "Savings are computed against the wishlist's own reference price",
+        "Ordering is deterministic under a stable tie-break",
+        "The winning result explains why it won"
       ],
       "priority": 6,
-      "passes": false,
-      "notes": "FRED data and other macro indicators"
+      "passes": true,
+      "notes": "Min-max pricing was a real bug: it let a $10 gap outweigh an exact brand match."
     },
     {
       "id": "US-007",
-      "title": "Implement Alpha Vantage API client for stock prices",
-      "description": "As a developer, I need to fetch historical stock prices from Alpha Vantage so that I can populate the database with OHLCV data.",
+      "title": "Connector interface and registry",
+      "description": "As a developer, I need one contract for every supply source, so that adding a marketplace does not touch the pipeline.",
       "acceptanceCriteria": [
-        "Create src/data_ingestion/alpha_vantage.py",
-        "Implement AlphaVantageClient class that loads API key from config/settings.py (ALPHA_VANTAGE_API_KEY env var) - NEVER hardcode keys",
-        "Add method get_daily_prices(symbol, outputsize='full') returning pandas DataFrame",
-        "Add method get_intraday_prices(symbol, interval='5min')",
-        "Handle rate limiting (5 calls/min on free tier) with exponential backoff",
-        "Add proper error handling for API failures",
-        "Create unit tests with mocked API responses",
-        "Verify integration with real API call for AAPL"
+        "MarketplaceConnector defines async search(SearchQuery) -> list[Listing]",
+        "Connectors declare whether they require credentials and report is_configured()",
+        "The registry builds connectors from factories driven by ENABLED_CONNECTORS",
+        "Unconfigured or unknown connectors are skipped with a warning, never fatal",
+        "describe() reports every connector's readiness for the API"
       ],
       "priority": 7,
-      "passes": false,
-      "notes": "Primary source for historical price data"
+      "passes": true,
+      "notes": "A missing eBay key shrinks the result set instead of breaking sourcing."
     },
     {
       "id": "US-008",
-      "title": "Implement Yahoo Finance fallback client",
-      "description": "As a developer, I need a fallback data source using yfinance so that I can ensure data availability when Alpha Vantage is unavailable.",
+      "title": "Fixture-backed mock connector",
+      "description": "As a developer, I need an offline connector with a real catalog, so that the pipeline is testable and demoable without network access.",
       "acceptanceCriteria": [
-        "Add yfinance to project dependencies",
-        "Create src/data_ingestion/yahoo_finance.py",
-        "Implement YahooFinanceClient class",
-        "Add method get_historical_prices(symbol, period='max') returning DataFrame",
-        "Add method get_fundamentals(symbol) returning dict with key metrics",
-        "Add method get_info(symbol) returning company metadata",
-        "Create unit tests with real API calls",
-        "Verify data format matches Alpha Vantage output schema"
+        "A JSON fixture catalog spans multiple brands, categories, conditions, and platforms",
+        "Search performs genuine keyword retrieval with a recall-oriented threshold",
+        "Results are deterministic across runs and respect the limit",
+        "The catalog is cached and loaded from a configurable path"
       ],
       "priority": 8,
-      "passes": false,
-      "notes": "Free tier with good reliability"
+      "passes": true,
+      "notes": "Reference implementation of the connector contract."
     },
     {
       "id": "US-009",
-      "title": "Create unified data ingestion service",
-      "description": "As a developer, I need a unified service that coordinates multiple data sources so that I have redundancy and consistent data formats.",
+      "title": "eBay Browse API connector",
+      "description": "As a buyer, I want live eBay inventory in my results, so that the agent searches a real marketplace.",
       "acceptanceCriteria": [
-        "Create src/data_ingestion/service.py",
-        "Implement DataIngestionService class",
-        "Add method fetch_stock_prices(symbol) that tries Alpha Vantage first, falls back to Yahoo",
-        "Add method save_prices_to_db(symbol, df) that persists DataFrame to stock_prices table",
-        "Handle duplicate detection (upsert on conflict)",
-        "Add logging for data source used and record counts",
-        "Create integration test that fetches and saves real data"
+        "OAuth2 client-credentials flow with a cached token refreshed before expiry",
+        "itemSummary responses map onto Listing including shipping, condition, and seller feedback",
+        "eBay feedback percentage converts onto the 0-5 rating scale",
+        "The buyer's budget is pushed into the API filter",
+        "Incomplete summaries are skipped rather than crashing the search",
+        "Credentials come from settings; the connector reports unconfigured when absent",
+        "An injectable httpx client makes every path testable without network access"
       ],
       "priority": 9,
-      "passes": false,
-      "notes": "Abstraction layer over data sources"
+      "passes": true,
+      "notes": "eBay is the reference live connector because its search API is public."
     },
     {
       "id": "US-010",
-      "title": "Implement FRED API client for economic data",
-      "description": "As a developer, I need to fetch macroeconomic data from FRED so that I can incorporate economic indicators into analysis.",
+      "title": "Poshmark and Mercari adapters gated behind partner access",
+      "description": "As an operator, I need resale-platform adapters that cannot be enabled illegitimately, so that we never ship a terms-of-service violation.",
       "acceptanceCriteria": [
-        "Create src/data_ingestion/fred.py",
-        "Implement FREDClient class that loads API key from config/settings.py (FRED_API_KEY env var) - NEVER hardcode keys",
-        "Add method get_series(series_id) for single indicator",
-        "Add method get_multiple_series(series_ids) for batch fetching",
-        "Include pre-defined series IDs: DFF (Fed Funds), T10Y2Y (Yield Curve), CPIAUCSL (CPI), UNRATE (Unemployment)",
-        "Parse response into pandas DataFrame with proper datetime index",
-        "Create unit tests with mocked responses",
-        "Verify integration with real API call"
+        "Both connectors report unconfigured without partner credentials",
+        "Searching without credentials raises ConnectorNotConfiguredError naming the env var",
+        "With credentials but no implementation, the failure is an explicit NotImplementedError",
+        "Docstrings state that no public API exists and scraping is out of scope"
       ],
       "priority": 10,
-      "passes": false,
-      "notes": "Free API with extensive economic data"
+      "passes": true,
+      "notes": "Unblocking these is a business step (partner/affiliate access), not a code step."
     },
     {
       "id": "US-011",
-      "title": "Implement News API client",
-      "description": "As a developer, I need to fetch news articles from NewsAPI so that I can analyze news sentiment.",
+      "title": "Wishlist import from pasted text and CSV",
+      "description": "As a buyer, I want to paste my list or upload a CSV, so that I can use the product without connecting any account.",
       "acceptanceCriteria": [
-        "Create src/data_ingestion/news_api.py",
-        "Implement NewsAPIClient class that loads API key from config/settings.py (NEWS_API_KEY env var) - NEVER hardcode keys",
-        "Add method get_articles(query, from_date, to_date) returning list of articles",
-        "Add method get_articles_for_symbol(symbol) with company name expansion",
-        "Parse response into standardized Article dataclass",
-        "Handle pagination for large result sets",
-        "Create unit tests with mocked responses"
+        "Pasted text imports one item per line, ignoring blanks and comments",
+        "CSV import accepts common header spellings for title, price, quantity, and URL",
+        "Malformed prices and quantities fall back safely instead of failing the import",
+        "Free text parses into brand, size, color, category, condition floor, and budget",
+        "The title excludes budget and size clauses so it stays a clean product description",
+        "Lines with no alphanumeric content are reported as skipped, not imported",
+        "An item cap is enforced"
       ],
       "priority": 11,
-      "passes": false,
-      "notes": "Primary news source for sentiment analysis"
+      "passes": true,
+      "notes": "The path that always works: no host to fetch, no markup to break."
     },
     {
       "id": "US-012",
-      "title": "Create technical indicators calculation module",
-      "description": "As a developer, I need a module to calculate technical indicators so that I can perform technical analysis on stock prices.",
+      "title": "Public Amazon wishlist import",
+      "description": "As a buyer, I want to share my public Amazon wishlist URL, so that the agent knows what I want and what price to beat.",
       "acceptanceCriteria": [
-        "Add TA-Lib to project dependencies (or pandas-ta as pure Python alternative)",
-        "Create src/analysis/technical.py",
-        "Implement TechnicalAnalysis class",
-        "Add method calculate_sma(df, periods=[20, 50, 200])",
-        "Add method calculate_ema(df, periods=[12, 26])",
-        "Add method calculate_rsi(df, period=14)",
-        "Add method calculate_macd(df)",
-        "Add method calculate_bollinger_bands(df, period=20)",
-        "All methods return DataFrame with new columns added",
-        "Create unit tests with known input/output values"
+        "Only http(s) Amazon hosts with a wishlist path are accepted, including country domains",
+        "URL validation doubles as an SSRF guard against user-supplied server-side fetches",
+        "Item titles, prices (including thousands separators), and links are extracted",
+        "Items missing a price still import; items missing a title are skipped",
+        "Relative product links resolve to absolute URLs",
+        "A non-200 response explains the paste fallback rather than failing opaquely",
+        "The source-site price becomes the canonical item's reference price"
       ],
       "priority": 12,
-      "passes": false,
-      "notes": "Core technical analysis indicators"
+      "passes": true,
+      "notes": "Reads only a list the buyer deliberately made public. Never a cart or a signed-in session."
     },
     {
       "id": "US-013",
-      "title": "Add momentum and volatility indicators",
-      "description": "As a developer, I need additional technical indicators for momentum and volatility analysis.",
+      "title": "Sourcing pipeline with failure isolation",
+      "description": "As a buyer, I want results even when a marketplace is down, so that one outage never costs me the whole search.",
       "acceptanceCriteria": [
-        "Add to src/analysis/technical.py",
-        "Add method calculate_stochastic(df) returning %K and %D",
-        "Add method calculate_atr(df, period=14) for Average True Range",
-        "Add method calculate_adx(df, period=14) for trend strength",
-        "Add method calculate_obv(df) for On-Balance Volume",
-        "Add method calculate_all_indicators(df) that applies all indicators",
-        "Create unit tests for each new method"
+        "Items and connectors are searched concurrently",
+        "Each connector runs under its own timeout; a hang degrades results and is reported",
+        "A connector raising any exception is caught and reported in connector_errors",
+        "Duplicate listings are dropped by key and by normalized title plus landed cost",
+        "Results are filtered by match floor, condition floor, and budget against landed cost",
+        "An unmatchable item returns empty results, not an error"
       ],
       "priority": 13,
-      "passes": false,
-      "notes": "Extended indicator set"
+      "passes": true,
+      "notes": "The whole point of the fan-out is that partial failure stays partial."
     },
     {
       "id": "US-014",
-      "title": "Create fundamental analysis module",
-      "description": "As a developer, I need a module to calculate and analyze fundamental metrics so that I can assess company valuations.",
+      "title": "HTTP API for import and sourcing",
+      "description": "As a client developer, I need endpoints covering the core loop, so that a wishlist becomes ranked buy options in one call.",
       "acceptanceCriteria": [
-        "Create src/analysis/fundamental.py",
-        "Implement FundamentalAnalysis class",
-        "Add method calculate_valuation_metrics(fundamentals_dict) returning PE, PB, PS, PEG ratios",
-        "Add method calculate_profitability_metrics(fundamentals_dict) returning ROE, ROA, profit margins",
-        "Add method calculate_growth_rates(historical_fundamentals) for revenue/earnings growth",
-        "Add method get_analysis_summary(symbol) that aggregates all metrics",
-        "Create unit tests with sample fundamental data"
+        "POST /api/wishlist/import imports and normalizes a wishlist",
+        "POST /api/sourcing/search accepts canonical items and/or free-text queries",
+        "POST /api/sourcing/from-wishlist imports and sources in a single call",
+        "GET /health reports which connectors can actually run",
+        "GET /api/connectors reports every connector's credential readiness",
+        "Import failures map to 400 and validation failures to 422"
       ],
       "priority": 14,
-      "passes": false,
-      "notes": "Valuation and financial health analysis"
+      "passes": true,
+      "notes": "OpenAPI docs are served at /docs."
     },
     {
       "id": "US-015",
-      "title": "Implement basic sentiment analysis with VADER",
-      "description": "As a developer, I need basic sentiment analysis for news articles so that I can quantify market sentiment.",
+      "title": "Seller bidding layer that competes in the same ranking",
+      "description": "As a reseller, I want to bid on open buyer requests, so that I can win a sale by beating the market on price or condition.",
       "acceptanceCriteria": [
-        "Add nltk to project dependencies",
-        "Create src/analysis/sentiment.py",
-        "Implement SentimentAnalyzer class",
-        "Download VADER lexicon in setup script",
-        "Add method analyze_text(text) returning sentiment score (-1 to 1)",
-        "Add method analyze_article(article) returning detailed sentiment breakdown",
-        "Add method aggregate_sentiment(articles, hours=24) for time-weighted average",
-        "Create unit tests with positive/negative/neutral sample texts"
+        "Buyers broadcast a request from a canonical item or free text",
+        "Resellers submit offers against open requests; closed requests reject new offers",
+        "Offers can be accepted, declined, and expire; only live offers reach buyers",
+        "SellerOffer renders as a Listing served through a SellerOfferConnector",
+        "A winning bid outranks crawled inventory through the same matcher and ranker",
+        "Offers bid against one request never leak into another buyer's results"
       ],
       "priority": 15,
-      "passes": false,
-      "notes": "VADER works well for financial text without fine-tuning"
+      "passes": true,
+      "notes": "One ranking path, no separate merge step that could drift out of sync."
     },
     {
       "id": "US-016",
-      "title": "Create feature engineering module",
-      "description": "As a developer, I need a module to prepare features for ML models so that I can train prediction models.",
+      "title": "Persist buyers, requests, offers, and search history",
+      "description": "As an operator, I need durable storage, so that state survives a restart and the product can run for real.",
       "acceptanceCriteria": [
-        "Create src/ml/features.py",
-        "Implement FeatureEngineer class",
-        "Add method prepare_price_features(df) extracting returns, volatility, momentum",
-        "Add method prepare_technical_features(df) from technical indicators",
-        "Add method prepare_fundamental_features(fundamentals) normalized metrics",
-        "Add method prepare_sentiment_features(sentiment_scores) aggregated scores",
-        "Add method combine_features(symbol) that merges all feature sets",
-        "Handle missing values with appropriate imputation",
-        "Create unit tests verifying feature shapes and no NaN in output"
+        "SQLAlchemy 2.0 async models for buyers, sellers, requests, offers, and canonical items",
+        "Alembic migrations create the schema from scratch",
+        "A PostgresOfferRepository implements the existing OfferRepository interface",
+        "get_offer_repository() switches implementation by configuration",
+        "Existing offer-repository tests pass against both implementations",
+        "docker-compose brings up a database the app connects to"
       ],
       "priority": 16,
       "passes": false,
-      "notes": "Feature preparation for ML pipeline"
+      "notes": "The interface already exists; this is a swap, not a rewrite. Biggest gap before production."
     },
     {
       "id": "US-017",
-      "title": "Implement XGBoost prediction model",
-      "description": "As a developer, I need an XGBoost model for stock return prediction so that I can generate baseline predictions.",
+      "title": "Authentication and per-user data scoping",
+      "description": "As a buyer or seller, I need an account, so that my wishlists and offers are mine alone.",
       "acceptanceCriteria": [
-        "Add xgboost and scikit-learn to dependencies",
-        "Create src/ml/models/xgboost_model.py",
-        "Implement XGBoostPredictor class",
-        "Add method train(X, y, validation_split=0.2) with hyperparameter tuning",
-        "Add method predict(X) returning predictions",
-        "Add method predict_proba(X) returning probability distributions",
-        "Add method save_model(path) and load_model(path)",
-        "Add method get_feature_importance() returning ranked features",
-        "Create unit test with synthetic data verifying train/predict cycle"
+        "Registration and login issue JWTs signed with JWT_SECRET_KEY",
+        "Buyer and seller roles are distinguished",
+        "Wishlist, request, and offer endpoints require authentication",
+        "A user can only read and modify their own records",
+        "Sellers can only accept or withdraw their own offers",
+        "Startup refuses the default JWT secret when APP_ENV is production"
       ],
       "priority": 17,
       "passes": false,
-      "notes": "Primary prediction model for MVP"
+      "notes": "get_insecure_defaults() already reports the unsafe default; wire it into startup."
     },
     {
       "id": "US-018",
-      "title": "Create prediction service with confidence intervals",
-      "description": "As a developer, I need a prediction service that provides predictions with uncertainty estimates so that users understand prediction confidence.",
+      "title": "Saved searches with price-drop alerts",
+      "description": "As a buyer, I want to be told when a wishlist item drops below my budget, so that I do not have to re-run searches.",
       "acceptanceCriteria": [
-        "Create src/ml/prediction_service.py",
-        "Implement PredictionService class",
-        "Add method predict_returns(symbol, horizon='5d') returning point prediction",
-        "Add method predict_with_confidence(symbol, horizon) returning mean, std, CI bounds",
-        "Use bootstrap resampling to estimate uncertainty",
-        "Add method get_prediction_factors(symbol) showing feature contributions",
-        "Cache predictions with TTL of 1 hour",
-        "Create integration test with real model predictions"
+        "A buyer saves a canonical item as a standing search",
+        "A scheduled job re-sources saved searches on an interval",
+        "A new result beating the previous best landed cost triggers an alert",
+        "Alerts deduplicate so the same listing does not notify twice",
+        "Buyers can pause or delete a saved search"
       ],
       "priority": 18,
       "passes": false,
-      "notes": "Core prediction API"
+      "notes": "apscheduler is already a dependency. Requires US-016."
     },
     {
       "id": "US-019",
-      "title": "Create probability distribution calculator",
-      "description": "As a developer, I need to calculate probability distributions for return outcomes so that users can assess risk/reward.",
+      "title": "Rate limiting and search result caching",
+      "description": "As an operator, I need upstream calls bounded, so that we stay inside marketplace quotas and stay fast.",
       "acceptanceCriteria": [
-        "Add scipy to dependencies",
-        "Create src/ml/probability.py",
-        "Implement ProbabilityCalculator class",
-        "Add method fit_distribution(predictions) fitting skew-normal distribution",
-        "Add method calculate_probabilities(dist) returning prob of various outcomes",
-        "Include: prob_positive, prob_gt_5pct, prob_gt_10pct, prob_lt_neg5pct, prob_lt_neg10pct",
-        "Add method calculate_var(dist, confidence=0.95) for Value at Risk",
-        "Create unit tests with known distributions"
+        "Per-connector rate limits with exponential backoff on 429s",
+        "Search results cache in Redis keyed by connector and normalized query",
+        "Cache TTL is configurable per connector",
+        "A cache hit skips the upstream call and is visible in the response metadata",
+        "Rate-limit rejections surface as connector_errors, not request failures"
       ],
       "priority": 19,
       "passes": false,
-      "notes": "Probabilistic output for predictions"
+      "notes": "REDIS_URL is already configured."
     },
     {
       "id": "US-020",
-      "title": "Build REST API endpoints for stock data",
-      "description": "As a developer, I need API endpoints to retrieve stock data so that the frontend can display market information.",
+      "title": "Buyer web frontend",
+      "description": "As a buyer, I want a web interface, so that I can use the product without curl.",
       "acceptanceCriteria": [
-        "Create src/api/routes/stocks.py",
-        "Add GET /api/stocks/{symbol}/prices endpoint returning OHLCV data",
-        "Add query params: start_date, end_date, interval (daily/weekly)",
-        "Add GET /api/stocks/{symbol}/info endpoint returning company metadata",
-        "Add GET /api/stocks/search endpoint for symbol search",
-        "Use Pydantic models for request/response validation",
-        "Add proper error handling with HTTPException",
-        "Create API tests using TestClient"
+        "React + TypeScript + Vite app with Tailwind styling",
+        "Wishlist import screen covering paste, CSV upload, and Amazon URL",
+        "Results view showing landed cost, savings, seller trust, and match reasons",
+        "A result's ranking explanation is visible, not hidden",
+        "Loading and partial-failure states render when a connector errors",
+        "Verified in a browser before the story is considered complete"
       ],
       "priority": 20,
       "passes": false,
-      "notes": "Core data API"
+      "notes": "Reasons are already returned by the API specifically so the UI can explain rankings."
     },
     {
       "id": "US-021",
-      "title": "Build REST API endpoints for analysis",
-      "description": "As a developer, I need API endpoints for technical and fundamental analysis so that the frontend can display analysis results.",
+      "title": "Seller onboarding and inventory sync",
+      "description": "As a reseller, I want my existing inventory known, so that I am matched to buyer requests without manual bidding.",
       "acceptanceCriteria": [
-        "Create src/api/routes/analysis.py",
-        "Add GET /api/analysis/{symbol}/technical returning all technical indicators",
-        "Add GET /api/analysis/{symbol}/fundamental returning fundamental metrics",
-        "Add GET /api/analysis/{symbol}/sentiment returning sentiment scores",
-        "Add GET /api/analysis/{symbol}/summary returning combined analysis",
-        "Include caching headers for performance",
-        "Create API tests for each endpoint"
+        "Seller registration captures platform handles and payout details",
+        "Sellers bulk-upload inventory via CSV mapped onto Listing",
+        "Inventory items are auto-matched against open buyer requests",
+        "Sellers receive a feed of requests matching their stock",
+        "Sellers can auto-bid within a configured price floor"
       ],
       "priority": 21,
       "passes": false,
-      "notes": "Analysis results API"
+      "notes": "Turns the seller side from manual bidding into real supply. Requires US-016 and US-017."
     },
     {
       "id": "US-022",
-      "title": "Build REST API endpoints for predictions",
-      "description": "As a developer, I need API endpoints for predictions so that the frontend can display forecasts and probabilities.",
+      "title": "Payments and escrow",
+      "description": "As a buyer, I want funds held until the item arrives as described, so that buying from a stranger is safe.",
       "acceptanceCriteria": [
-        "Create src/api/routes/predictions.py",
-        "Add GET /api/predictions/{symbol} returning prediction with confidence intervals",
-        "Add query param: horizon (5d, 10d, 30d)",
-        "Add GET /api/predictions/{symbol}/probabilities returning outcome probabilities",
-        "Add GET /api/predictions/{symbol}/factors returning feature contributions",
-        "Response includes: prediction, confidence_level, probability_distribution, key_drivers",
-        "Create API tests for prediction endpoints"
+        "Checkout charges the buyer through a payment provider",
+        "Funds are held in escrow until delivery confirmation or a timeout",
+        "Platform fee is deducted on release and payout is issued to the seller",
+        "Refunds are supported for non-delivery and not-as-described claims",
+        "Every state transition is recorded in an auditable ledger",
+        "Payment provider credentials load from environment variables only"
       ],
       "priority": 22,
       "passes": false,
-      "notes": "Prediction API"
+      "notes": "The step that makes this a marketplace rather than a search engine."
     },
     {
       "id": "US-023",
-      "title": "Initialize React frontend project",
-      "description": "As a developer, I need a React frontend project so that users can interact with the system through a web interface.",
+      "title": "Trust, safety, and counterfeit signals",
+      "description": "As a buyer, I want risky listings flagged, so that I do not buy a counterfeit or get scammed.",
       "acceptanceCriteria": [
-        "Create frontend/ directory with Vite + React + TypeScript",
-        "Add dependencies: react-router-dom, axios, recharts, tailwindcss",
-        "Configure Tailwind CSS with custom theme",
-        "Set up src/api/client.ts with axios instance pointing to backend",
-        "Create basic App.tsx with router setup",
-        "Add proxy configuration for API calls in development",
-        "Verify app runs with 'npm run dev'"
+        "Listings priced implausibly below the brand's market range are flagged",
+        "Seller trust incorporates dispute and cancellation history",
+        "Buyers can report a listing or seller; reports feed the trust score",
+        "Flagged results are labeled rather than silently removed",
+        "Repeated confirmed reports suspend a seller"
       ],
       "priority": 23,
       "passes": false,
-      "notes": "Frontend foundation"
+      "notes": "Trust is already a ranking input; this makes it earned rather than declared."
     },
     {
       "id": "US-024",
-      "title": "Create stock search and selection component",
-      "description": "As a user, I need to search for and select stocks so that I can view their analysis.",
+      "title": "Destination-aware shipping and tax estimates",
+      "description": "As a buyer, I want accurate all-in pricing, so that the ranked cheapest option is genuinely the cheapest.",
       "acceptanceCriteria": [
-        "Create frontend/src/components/StockSearch.tsx",
-        "Implement autocomplete search input with debouncing",
-        "Display search results in dropdown with symbol and company name",
-        "Handle selection and navigation to stock detail page",
-        "Add loading state during search",
-        "Style with Tailwind for clean, professional look",
-        "Use dev-browser skill to navigate to localhost, use getInteractiveOutline() to verify search input exists, type a stock symbol, and verify dropdown appears with results"
+        "Buyers set a destination postal code",
+        "Shipping estimates come from the connector or a fallback table by weight class",
+        "Sales tax estimates apply by destination",
+        "Landed cost reflects both, and ranking uses the updated figure",
+        "Estimates are labeled as estimates in API responses"
       ],
       "priority": 24,
       "passes": false,
-      "notes": "Entry point for users"
+      "notes": "Listing.estimated_tax already exists and is currently always zero."
     },
     {
       "id": "US-025",
-      "title": "Create stock price chart component",
-      "description": "As a user, I need to see interactive price charts so that I can visualize stock performance.",
+      "title": "Image-based similarity matching",
+      "description": "As a buyer, I want visually similar items found, so that a listing with a bad title is still discovered.",
       "acceptanceCriteria": [
-        "Create frontend/src/components/PriceChart.tsx",
-        "Use recharts or lightweight-charts for candlestick display",
-        "Add time range selector (1D, 1W, 1M, 3M, 1Y, ALL)",
-        "Display volume bars below price chart",
-        "Add tooltip showing OHLCV on hover",
-        "Include loading skeleton while fetching data",
-        "Make chart responsive to container size",
-        "Use dev-browser skill to navigate to stock detail page, take screenshot() to verify chart renders with candlesticks and volume bars, click time range buttons and verify chart updates"
+        "Listing images embed into a vector representation",
+        "Wishlist items with a source image match against listing embeddings",
+        "Image similarity joins the weighted match score as an additional signal",
+        "Text-only matching still works when no image is available",
+        "Embedding computation is cached per listing"
       ],
       "priority": 25,
       "passes": false,
-      "notes": "Core visualization component"
+      "notes": "The matcher's weighted-signal design already accommodates a new signal."
     },
     {
       "id": "US-026",
-      "title": "Create technical indicators overlay",
-      "description": "As a user, I need to see technical indicators on the chart so that I can perform technical analysis.",
+      "title": "Learned ranking from buyer feedback",
+      "description": "As a buyer, I want rankings to improve with use, so that results get better over time.",
       "acceptanceCriteria": [
-        "Extend PriceChart.tsx with indicator overlays",
-        "Add toggle buttons for SMA (20, 50, 200), EMA, Bollinger Bands",
-        "Display RSI in separate panel below main chart",
-        "Display MACD in separate panel with histogram",
-        "Color-code indicators (green for bullish signals, red for bearish)",
-        "Add legend explaining each indicator",
-        "Use dev-browser skill to navigate to stock page, use getInteractiveOutline() to find indicator toggle buttons, click SMA toggle and verify overlay appears on chart via screenshot()"
+        "Clicks, saves, dismissals, and purchases are recorded per ranked result",
+        "Ranking weights are tuned from that feedback offline",
+        "Learned weights are applied per user segment behind a feature flag",
+        "A holdout comparison reports whether learned weights beat the defaults",
+        "The heuristic ranker remains the fallback"
       ],
       "priority": 26,
       "passes": false,
-      "notes": "Technical analysis visualization"
+      "notes": "Ranker weights are already injectable, which makes this swappable."
     },
     {
       "id": "US-027",
-      "title": "Create prediction display component",
-      "description": "As a user, I need to see predictions with confidence intervals so that I can understand expected performance.",
+      "title": "Notifications across email and push",
+      "description": "As a user, I want to be told when something needs me, so that I do not have to poll the site.",
       "acceptanceCriteria": [
-        "Create frontend/src/components/PredictionCard.tsx",
-        "Display point prediction with direction indicator (up/down arrow)",
-        "Show confidence interval as range (e.g., '$45.20 +/- $3.50')",
-        "Display confidence level badge (Low/Medium/High)",
-        "Show probability distribution as simple bar chart",
-        "Include key probabilities: >5%, >10%, <-5%, <-10%",
-        "Add horizon selector (5d, 10d, 30d)",
-        "Use dev-browser skill to navigate to stock page, use getVisibleText() to verify prediction value and confidence interval are displayed, click horizon selector and verify values update"
+        "Buyers are notified of new offers, price drops, and accepted orders",
+        "Sellers are notified of matching requests and accepted or declined bids",
+        "Users control per-category notification preferences",
+        "Delivery failures retry with backoff and are logged",
+        "Provider credentials load from environment variables only"
       ],
       "priority": 27,
       "passes": false,
-      "notes": "Core prediction display"
+      "notes": "Requires US-016 and US-017."
     },
     {
       "id": "US-028",
-      "title": "Create factor contribution display",
-      "description": "As a user, I need to see what factors are driving predictions so that I can understand the analysis.",
+      "title": "Observability and operational metrics",
+      "description": "As an operator, I need to see how the system behaves in production, so that I can find failures before users report them.",
       "acceptanceCriteria": [
-        "Create frontend/src/components/FactorBreakdown.tsx",
-        "Display horizontal bar chart of factor contributions",
-        "Show factors: Technical, Fundamental, Sentiment, Macro, Sector",
-        "Color bars by direction (green positive, red negative)",
-        "Add labels with numeric contribution values",
-        "Include brief description of each factor's current state",
-        "Use dev-browser skill to navigate to stock page, use getVisibleText() to verify all 5 factors (Technical, Fundamental, Sentiment, Macro, Sector) are displayed with numeric values"
+        "Structured request logging with correlation ids",
+        "Per-connector metrics for latency, error rate, and result counts",
+        "Metrics for match rate, empty-result rate, and median savings",
+        "A /metrics endpoint suitable for scraping",
+        "Alerting when a connector's error rate crosses a threshold"
       ],
       "priority": 28,
       "passes": false,
-      "notes": "Explainability component"
+      "notes": "connector_errors already carries the raw signal per request."
     },
     {
       "id": "US-029",
-      "title": "Create stock detail page layout",
-      "description": "As a user, I need a comprehensive stock detail page so that I can see all analysis in one place.",
+      "title": "Multi-currency and international marketplaces",
+      "description": "As an international buyer, I want results in my own currency, so that I can compare options meaningfully.",
       "acceptanceCriteria": [
-        "Create frontend/src/pages/StockDetail.tsx",
-        "Layout with header showing symbol, price, change",
-        "Grid layout: chart (large), prediction card, factor breakdown",
-        "Add tabs for: Overview, Technical, Fundamental, News",
-        "Fetch all data on page load with loading states",
-        "Handle error states gracefully",
-        "Make layout responsive for mobile",
-        "Use dev-browser skill to navigate to /stock/AAPL, use getOutline() to verify page structure contains header, chart, prediction card, and factor breakdown sections, take screenshot() to verify layout"
+        "Money arithmetic across currencies goes through an explicit conversion",
+        "Exchange rates are fetched and cached with a recorded timestamp",
+        "Ranking compares in the buyer's display currency",
+        "Import duty is estimated for cross-border purchases",
+        "Original currency and amount are preserved alongside the converted figure"
       ],
       "priority": 29,
       "passes": false,
-      "notes": "Main user interface"
+      "notes": "Money deliberately refuses implicit cross-currency arithmetic today."
     },
     {
       "id": "US-030",
-      "title": "Create fundamental metrics display",
-      "description": "As a user, I need to see fundamental metrics so that I can assess company valuation.",
+      "title": "Savings analytics for buyers",
+      "description": "As a buyer, I want to see what the agent has saved me, so that I understand the product's value.",
       "acceptanceCriteria": [
-        "Create frontend/src/components/FundamentalsPanel.tsx",
-        "Display key metrics in card grid: P/E, P/B, P/S, PEG, ROE, Debt/Equity",
-        "Color-code metrics vs sector average (green if better, red if worse)",
-        "Add tooltips explaining each metric",
-        "Show historical trend mini-charts for key metrics",
-        "Include 'vs Sector Average' comparison bar",
-        "Use dev-browser skill to navigate to stock page Fundamental tab, use getVisibleText() to verify P/E, P/B, ROE metrics are displayed, hover over metric and verify tooltip appears"
+        "Cumulative savings against wishlist reference prices are tracked per buyer",
+        "A dashboard shows savings by item, category, and period",
+        "Environmental impact is estimated from items bought secondhand",
+        "Savings figures state the reference price they are measured against"
       ],
       "priority": 30,
       "passes": false,
-      "notes": "Fundamental analysis display"
-    },
-    {
-      "id": "US-031",
-      "title": "Create news feed with sentiment",
-      "description": "As a user, I need to see recent news with sentiment scores so that I can understand market sentiment.",
-      "acceptanceCriteria": [
-        "Create frontend/src/components/NewsFeed.tsx",
-        "Display list of recent news articles",
-        "Show headline, source, timestamp, sentiment badge",
-        "Color-code sentiment: green (positive), red (negative), gray (neutral)",
-        "Add aggregate sentiment score at top",
-        "Implement infinite scroll or pagination",
-        "Link to original article on click",
-        "Use dev-browser skill to navigate to stock page News tab, use getVisibleText() to verify news headlines and sentiment badges are displayed, scroll down and verify more articles load"
-      ],
-      "priority": 31,
-      "passes": false,
-      "notes": "Sentiment visibility"
-    },
-    {
-      "id": "US-032",
-      "title": "Add data refresh and caching",
-      "description": "As a user, I need data to refresh automatically so that I see current information.",
-      "acceptanceCriteria": [
-        "Implement SWR or React Query for data fetching",
-        "Add automatic refresh every 60 seconds for price data",
-        "Show 'last updated' timestamp on components",
-        "Add manual refresh button",
-        "Implement stale-while-revalidate pattern",
-        "Show loading indicator during background refresh",
-        "Cache data in localStorage for offline resilience"
-      ],
-      "priority": 32,
-      "passes": false,
-      "notes": "Data freshness"
-    },
-    {
-      "id": "US-033",
-      "title": "Create scheduled data ingestion job",
-      "description": "As a developer, I need automated data ingestion so that the database stays current without manual intervention.",
-      "acceptanceCriteria": [
-        "Add APScheduler to dependencies",
-        "Create src/jobs/data_ingestion.py",
-        "Implement job to fetch daily prices for tracked symbols",
-        "Implement job to fetch latest news articles",
-        "Implement job to update economic indicators weekly",
-        "Add job scheduling in main.py startup",
-        "Log job execution status and any failures",
-        "Create admin endpoint GET /api/admin/jobs/status"
-      ],
-      "priority": 33,
-      "passes": false,
-      "notes": "Automation for data freshness"
-    },
-    {
-      "id": "US-034",
-      "title": "Add model retraining pipeline",
-      "description": "As a developer, I need automated model retraining so that predictions stay accurate over time.",
-      "acceptanceCriteria": [
-        "Create src/jobs/model_training.py",
-        "Implement weekly retraining job for XGBoost model",
-        "Save model with timestamp versioning",
-        "Log training metrics (MAE, RMSE, R2)",
-        "Keep last 5 model versions",
-        "Auto-rollback if new model performs worse",
-        "Add endpoint GET /api/admin/model/status showing current model info"
-      ],
-      "priority": 34,
-      "passes": false,
-      "notes": "Model maintenance"
-    },
-    {
-      "id": "US-035",
-      "title": "Add basic authentication",
-      "description": "As a developer, I need basic authentication so that API access is controlled.",
-      "acceptanceCriteria": [
-        "Add python-jose and passlib to dependencies",
-        "Create src/auth/security.py with JWT token generation - load JWT_SECRET_KEY from config/settings.py (env var) - NEVER hardcode secrets",
-        "Create src/api/routes/auth.py with login endpoint",
-        "Add API key authentication for admin endpoints",
-        "Create middleware to validate JWT tokens",
-        "Protect prediction endpoints with authentication",
-        "Add rate limiting per user (100 requests/hour)",
-        "Create tests for auth flow"
-      ],
-      "priority": 35,
-      "passes": false,
-      "notes": "Basic security for MVP"
-    },
-    {
-      "id": "US-036",
-      "title": "Add error handling and logging",
-      "description": "As a developer, I need comprehensive error handling and logging so that issues can be diagnosed.",
-      "acceptanceCriteria": [
-        "Add structlog for structured logging",
-        "Create src/core/logging.py with log configuration",
-        "Add request logging middleware with timing",
-        "Implement global exception handler returning proper error responses",
-        "Log all external API calls with response times",
-        "Add correlation IDs to track requests",
-        "Create error response schema with error codes",
-        "Verify logs are properly formatted"
-      ],
-      "priority": 36,
-      "passes": false,
-      "notes": "Observability foundation"
-    },
-    {
-      "id": "US-037",
-      "title": "Create Dockerfile and docker-compose for full stack",
-      "description": "As a developer, I need containerized deployment so that the application is easy to deploy.",
-      "acceptanceCriteria": [
-        "Create Dockerfile for backend with multi-stage build",
-        "Create frontend/Dockerfile for frontend with nginx",
-        "Update docker-compose.yml to include all services",
-        "Add healthcheck endpoints for each service",
-        "Configure environment variables via .env file",
-        "Add volume mounts for data persistence",
-        "Verify full stack starts with 'docker-compose up'",
-        "Document deployment steps in README.md"
-      ],
-      "priority": 37,
-      "passes": false,
-      "notes": "Deployment readiness"
-    },
-    {
-      "id": "US-038",
-      "title": "Write unit tests for core modules",
-      "description": "As a developer, I need unit test coverage so that code quality is maintained.",
-      "acceptanceCriteria": [
-        "Add pytest and pytest-cov to dependencies",
-        "Achieve >80% coverage on src/analysis/ modules",
-        "Achieve >80% coverage on src/ml/ modules",
-        "Achieve >80% coverage on src/data_ingestion/ modules",
-        "Add fixtures for common test data",
-        "Configure pytest in pyproject.toml",
-        "Add coverage reporting to CI",
-        "All tests pass with 'pytest'"
-      ],
-      "priority": 38,
-      "passes": false,
-      "notes": "Quality assurance"
-    },
-    {
-      "id": "US-039",
-      "title": "Write integration tests for API",
-      "description": "As a developer, I need integration tests for API endpoints so that API contracts are verified.",
-      "acceptanceCriteria": [
-        "Create tests/integration/ directory",
-        "Add tests for all /api/stocks/ endpoints",
-        "Add tests for all /api/analysis/ endpoints",
-        "Add tests for all /api/predictions/ endpoints",
-        "Use TestClient with test database",
-        "Add database fixtures with sample data",
-        "Test error cases and edge conditions",
-        "All integration tests pass"
-      ],
-      "priority": 39,
-      "passes": false,
-      "notes": "API contract verification"
-    },
-    {
-      "id": "US-040",
-      "title": "Create README with setup instructions",
-      "description": "As a developer, I need documentation so that others can set up and run the project.",
-      "acceptanceCriteria": [
-        "Create comprehensive README.md",
-        "Include project overview and architecture diagram",
-        "Document prerequisites (Python 3.11+, Docker, Node 18+)",
-        "Add step-by-step setup instructions",
-        "Document environment variables with .env.example",
-        "Add API documentation or link to auto-generated docs",
-        "Include troubleshooting section",
-        "Add contributing guidelines"
-      ],
-      "priority": 40,
-      "passes": false,
-      "notes": "Project documentation"
+      "notes": "savings_vs_reference is already computed per ranked result."
     }
   ]
 }

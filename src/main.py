@@ -1,39 +1,37 @@
-"""
-Market Analysis System - Main Application Entry Point
+"""Rewear - application entry point.
+
+A sourcing agent for secondhand clothing: buyers hand over a wishlist, the
+agent searches resale marketplaces for the same or comparable items, and human
+resellers can bid against those results through the same ranking pipeline.
 """
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from config.settings import get_settings
+from src.api.routes import health, offers, sourcing, wishlist
+from src.core.logging import configure_logging
+
+settings = get_settings()
+configure_logging(settings.log_level)
+
 app = FastAPI(
-    title="Market Analysis System",
-    description="Stock market analysis and prediction API",
+    title="Rewear",
+    description=(
+        "Wishlist-driven sourcing across secondhand marketplaces, with a "
+        "reseller bidding layer."
+    ),
     version="0.1.0",
 )
 
-# CORS middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-
-@app.get("/")
-async def root():
-    """Health check endpoint"""
-    return {"status": "healthy", "service": "market-analysis-system"}
-
-
-@app.get("/health")
-async def health():
-    """Detailed health check"""
-    return {
-        "status": "healthy",
-        "version": "0.1.0",
-        "services": {
-            "api": "up",
-            "database": "pending",  # TODO: Add actual DB check
-        }
-    }
+app.include_router(health.router)
+app.include_router(wishlist.router)
+app.include_router(sourcing.router)
+app.include_router(offers.router)
