@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     # ------------------------------------------------------------------
     wishlist_fetch_timeout_seconds: float = 10.0
     wishlist_max_items: int = 100
-    wishlist_user_agent: str = "RewearBot/0.1 (+https://github.com/rruizcor/market-analysis-system)"
+    wishlist_user_agent: str = "RewearBot/0.1 (+https://github.com/rruizcor/rewear)"
 
     # ------------------------------------------------------------------
     # Matching and ranking

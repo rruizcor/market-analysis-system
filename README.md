@@ -5,10 +5,6 @@ searches resale marketplaces for the same or comparable items and returns the
 cheapest trustworthy way to buy each one. Human resellers can then bid against
 those results through the same ranking pipeline.
 
-> **Repository note:** this repo is named `market-analysis-system` for
-> historical reasons. It now contains Rewear; the stock-analysis project that
-> previously lived here has been removed.
-
 ## How it works
 
 ```
