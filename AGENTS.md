@@ -105,6 +105,29 @@ with few candidates a $10 gap swung the price term across its whole range and
 an off-brand item beat an exact match. See
 `test_exact_match_beats_a_slightly_cheaper_near_miss`. Do not revert to min-max.
 
+### Authentication
+
+- Identity **always** comes from the access token. Never accept a user id,
+  buyer id, or `SellerRef` from a request body — those were real spoofing holes,
+  and a client-supplied seller rating feeds the ranking directly.
+- A seller's `rating` and `sales_count` stay unset at bid time. They are earned
+  from completed sales; `trust_score` scores an unrated seller at a neutral 0.5.
+- `get_current_user` decodes the token **and loads the user**. Trusting claims
+  alone would keep a deleted or disabled account working until token expiry.
+- Ownership follows the domain, not the role name: the buyer who posted a
+  request accepts/declines its bids; the seller who made a bid withdraws it.
+- Return **404, not 403**, for a record the caller may not see. A 403 confirms
+  the id exists.
+- Passwords are SHA-256'd before bcrypt. bcrypt silently ignores bytes past 72,
+  so without it two long passphrases sharing a prefix authenticate each other.
+- Use `bcrypt` and `PyJWT` directly. Do **not** reintroduce passlib (breaks on
+  bcrypt 5.x, imports `crypt` which Python 3.13 removed) or python-jose
+  (unmaintained).
+- Token algorithms are pinned on decode. Accepting the token's own `alg` would
+  let an attacker present `alg: none`.
+- New protected endpoint? Add it to `TestAuthorization.PROTECTED` so the
+  parametrized test proves it rejects anonymous callers.
+
 ### Persistence
 
 - `OfferRepository` is **async**. Never add a sync method: a blocking database
@@ -178,7 +201,7 @@ an off-brand item beat an exact match. See
 ```bash
 pytest
 mypy src config
-ruff check src config tests
+ruff check src config tests alembic
 ```
 
 All three must pass before committing.

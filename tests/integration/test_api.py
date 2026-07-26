@@ -10,12 +10,52 @@ from src.api.deps import reset_dependencies
 from src.main import app
 
 
+def register(
+    client: TestClient,
+    *,
+    email: str,
+    roles: list[str] | None = None,
+    display_name: str = "Test User",
+) -> dict[str, object]:
+    """Register a user and return their auth header plus their record."""
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "email": email,
+            "password": "a good long password",
+            "display_name": display_name,
+            "roles": roles or ["buyer"],
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    return {
+        "headers": {"Authorization": f"Bearer {body['access_token']}"},
+        "user": body["user"],
+    }
+
+
+def auth(client: TestClient, **kwargs: object) -> dict[str, str]:
+    """Just the Authorization header for a freshly registered user."""
+    return register(client, **kwargs)["headers"]  # type: ignore[arg-type,return-value]
+
+
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     reset_dependencies()
     with TestClient(app) as test_client:
         yield test_client
     reset_dependencies()
+
+
+@pytest.fixture
+def buyer_headers(client: TestClient) -> dict[str, str]:
+    return auth(client, email="buyer@example.com", roles=["buyer"])
+
+
+@pytest.fixture
+def seller_headers(client: TestClient) -> dict[str, str]:
+    return auth(client, email="seller@example.com", roles=["seller"])
 
 
 class TestHealth:
@@ -36,9 +76,10 @@ class TestHealth:
 
 
 class TestWishlistImport:
-    def test_manual_import(self, client: TestClient) -> None:
+    def test_manual_import(self, client: TestClient, buyer_headers: dict[str, str]) -> None:
         response = client.post(
             "/api/wishlist/import",
+            headers=buyer_headers,
             json={
                 "source": "manual",
                 "text": "Lululemon Align leggings, size 6, black, under $60",
@@ -49,21 +90,29 @@ class TestWishlistImport:
         assert body["items"][0]["brand"] == "lululemon"
         assert body["items"][0]["size"] == "6"
 
-    def test_csv_import(self, client: TestClient) -> None:
+    def test_csv_import(self, client: TestClient, buyer_headers: dict[str, str]) -> None:
         response = client.post(
             "/api/wishlist/import",
+            headers=buyer_headers,
             json={"source": "csv", "text": "title,price\nNike hoodie grey size M,45.00\n"},
         )
         assert response.status_code == 200
         assert response.json()["items"][0]["reference_price"]["amount_cents"] == 4500
 
-    def test_amazon_import_without_url_is_rejected(self, client: TestClient) -> None:
-        response = client.post("/api/wishlist/import", json={"source": "amazon_public"})
+    def test_amazon_import_without_url_is_rejected(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        response = client.post(
+            "/api/wishlist/import", headers=buyer_headers, json={"source": "amazon_public"}
+        )
         assert response.status_code == 422
 
-    def test_non_amazon_url_is_rejected(self, client: TestClient) -> None:
+    def test_non_amazon_url_is_rejected(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
         response = client.post(
             "/api/wishlist/import",
+            headers=buyer_headers,
             json={"source": "amazon_public", "url": "https://evil.test/hz/wishlist/ls/A"},
         )
         assert response.status_code == 400
@@ -71,9 +120,12 @@ class TestWishlistImport:
 
 
 class TestSourcing:
-    def test_search_by_free_text(self, client: TestClient) -> None:
+    def test_search_by_free_text(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
         response = client.post(
             "/api/sourcing/search",
+            headers=buyer_headers,
             json={
                 "queries": ["Lululemon Align leggings, size 6, black, under $60"],
                 "connectors": ["mock"],
@@ -85,27 +137,41 @@ class TestSourcing:
         assert results
         assert "lululemon" in results[0]["listing"]["title"].lower()
 
-    def test_results_carry_their_reasoning(self, client: TestClient) -> None:
+    def test_results_carry_their_reasoning(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
         response = client.post(
             "/api/sourcing/search",
+            headers=buyer_headers,
             json={"queries": ["Dr Martens 1460 boots size 8 black"], "connectors": ["mock"]},
         )
         best = response.json()["items"][0]["results"][0]
         assert best["reasons"]
         assert best["landed_cost"]["amount_cents"] > 0
 
-    def test_empty_request_is_rejected(self, client: TestClient) -> None:
-        response = client.post("/api/sourcing/search", json={"queries": []})
+    def test_empty_request_is_rejected(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        response = client.post(
+            "/api/sourcing/search", headers=buyer_headers, json={"queries": []}
+        )
         assert response.status_code == 422
 
-    def test_unparseable_queries_are_rejected(self, client: TestClient) -> None:
-        response = client.post("/api/sourcing/search", json={"queries": ["   "]})
+    def test_unparseable_queries_are_rejected(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        response = client.post(
+            "/api/sourcing/search", headers=buyer_headers, json={"queries": ["   "]}
+        )
         assert response.status_code == 400
 
-    def test_end_to_end_wishlist_to_ranked_options(self, client: TestClient) -> None:
+    def test_end_to_end_wishlist_to_ranked_options(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
         """The product's core loop, exercised over HTTP in a single call."""
         response = client.post(
             "/api/sourcing/from-wishlist",
+            headers=buyer_headers,
             json={
                 "source": "manual",
                 "text": (
@@ -124,88 +190,373 @@ class TestSourcing:
 
 
 class TestMarketplaceFlow:
-    def test_request_offer_and_accept(self, client: TestClient) -> None:
-        created = client.post(
-            "/api/requests",
-            json={
-                "buyer_id": "buyer-1",
-                "query": "Lululemon Align leggings, size 6, black, under $60",
-            },
-        )
-        assert created.status_code == 201
-        request_id = created.json()["id"]
+    OFFER = {
+        "title": "Lululemon Align Leggings Black Size 6",
+        "price": {"amount_cents": 3000},
+        "shipping": {"amount_cents": 400},
+        "condition": "excellent",
+    }
+    QUERY = "Lululemon Align leggings, size 6, black, under $60"
+
+    def _request(self, client: TestClient, headers: dict[str, str]) -> dict[str, object]:
+        created = client.post("/api/requests", headers=headers, json={"query": self.QUERY})
+        assert created.status_code == 201, created.text
+        return created.json()
+
+    def test_request_offer_and_accept(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        request_id = self._request(client, buyer_headers)["id"]
 
         offer = client.post(
-            f"/api/requests/{request_id}/offers",
-            json={
-                "seller": {
-                    "id": "reseller-1",
-                    "display_name": "Sarah's Closet",
-                    "platform": "rewear",
-                    "rating": 4.9,
-                    "sales_count": 400,
-                },
-                "title": "Lululemon Align Leggings Black Size 6",
-                "price": {"amount_cents": 3000},
-                "shipping": {"amount_cents": 400},
-                "condition": "excellent",
-            },
+            f"/api/requests/{request_id}/offers", headers=seller_headers, json=self.OFFER
         )
-        assert offer.status_code == 201
+        assert offer.status_code == 201, offer.text
         offer_id = offer.json()["id"]
 
-        detail = client.get(f"/api/requests/{request_id}").json()
+        detail = client.get(f"/api/requests/{request_id}", headers=buyer_headers).json()
         assert len(detail["offers"]) == 1
 
-        accepted = client.post(f"/api/offers/{offer_id}/accept")
+        accepted = client.post(f"/api/offers/{offer_id}/accept", headers=buyer_headers)
         assert accepted.status_code == 200
         assert accepted.json()["status"] == "accepted"
 
-    def test_seller_bid_wins_the_ranked_results(self, client: TestClient) -> None:
-        """A reseller undercutting the market surfaces above crawled listings."""
-        query = "Lululemon Align leggings, size 6, black, under $60"
-        created = client.post("/api/requests", json={"buyer_id": "buyer-1", "query": query})
-        request_id = created.json()["id"]
-        item = created.json()["item"]
+    def test_the_buyer_is_taken_from_the_token(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        """Identity comes from the token, so a request cannot be posted as someone else."""
+        registered = register(client, email="owner@example.com", roles=["buyer"])
+        created = client.post(
+            "/api/requests",
+            headers=registered["headers"],  # type: ignore[arg-type]
+            json={"query": self.QUERY, "buyer_id": "somebody-else"},
+        )
+        assert created.status_code == 201
+        assert created.json()["buyer_id"] == registered["user"]["id"]  # type: ignore[index]
 
-        client.post(
+    def test_the_seller_is_taken_from_the_token(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        """A bidder cannot invent their own rating — trust feeds the ranking."""
+        request_id = self._request(client, buyer_headers)["id"]
+        offer = client.post(
             f"/api/requests/{request_id}/offers",
-            json={
-                "seller": {
-                    "id": "reseller-1",
-                    "display_name": "Sarah's Closet",
-                    "platform": "rewear",
-                    "rating": 4.9,
-                    "sales_count": 400,
-                },
-                "title": "Lululemon Align Leggings Black Size 6",
-                "price": {"amount_cents": 3000},
-                "shipping": {"amount_cents": 400},
-                "condition": "excellent",
-            },
+            headers=seller_headers,
+            json={**self.OFFER, "seller": {"id": "fake", "display_name": "Fake",
+                                           "platform": "rewear", "rating": 5.0,
+                                           "sales_count": 99999}},
+        )
+        assert offer.status_code == 201
+        seller = offer.json()["seller"]
+        assert seller["id"] != "fake"
+        assert seller["rating"] is None
+        assert seller["sales_count"] is None
+
+    def test_seller_bid_wins_the_ranked_results(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        """A reseller undercutting the market surfaces above crawled listings."""
+        created = self._request(client, buyer_headers)
+        client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
         )
 
         sourced = client.post(
             "/api/sourcing/search",
-            json={"items": [item], "connectors": ["mock", "seller_offers"], "limit": 5},
+            headers=buyer_headers,
+            json={
+                "items": [created["item"]],
+                "connectors": ["mock", "seller_offers"],
+                "limit": 5,
+            },
         )
         best = sourced.json()["items"][0]["results"][0]
         assert best["listing"]["connector"] == "seller_offers"
 
-    def test_offer_on_unknown_request_is_404(self, client: TestClient) -> None:
+    def test_offer_on_unknown_request_is_404(
+        self, client: TestClient, seller_headers: dict[str, str]
+    ) -> None:
         response = client.post(
-            "/api/requests/ghost/offers",
-            json={
-                "seller": {"id": "s", "display_name": "S", "platform": "rewear"},
-                "title": "Anything",
-                "price": {"amount_cents": 1000},
-            },
+            "/api/requests/ghost/offers", headers=seller_headers, json=self.OFFER
         )
         assert response.status_code == 404
 
-    def test_open_requests_are_listed(self, client: TestClient) -> None:
-        client.post("/api/requests", json={"buyer_id": "buyer-1", "query": "Nike hoodie grey M"})
-        assert len(client.get("/api/requests").json()) == 1
+    def test_request_requires_item_or_query(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        assert client.post("/api/requests", headers=buyer_headers, json={}).status_code == 422
 
-    def test_request_requires_item_or_query(self, client: TestClient) -> None:
-        assert client.post("/api/requests", json={"buyer_id": "buyer-1"}).status_code == 422
+    def test_sellers_see_the_open_request_feed(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        self._request(client, buyer_headers)
+        assert len(client.get("/api/requests", headers=seller_headers).json()) == 1
+
+    def test_buyers_only_see_their_own_requests(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        self._request(client, buyer_headers)
+        other = auth(client, email="other@example.com", roles=["buyer"])
+        assert client.get("/api/requests", headers=other).json() == []
+
+
+class TestAuthentication:
+    def test_register_returns_a_usable_token(self, client: TestClient) -> None:
+        headers = auth(client, email="new@example.com")
+        me = client.get("/api/auth/me", headers=headers)
+        assert me.status_code == 200
+        assert me.json()["email"] == "new@example.com"
+
+    def test_login_returns_a_token(self, client: TestClient) -> None:
+        auth(client, email="login@example.com")
+        response = client.post(
+            "/api/auth/login",
+            json={"email": "login@example.com", "password": "a good long password"},
+        )
+        assert response.status_code == 200
+        assert response.json()["token_type"] == "bearer"
+
+    def test_login_with_a_wrong_password_fails(self, client: TestClient) -> None:
+        auth(client, email="login2@example.com")
+        response = client.post(
+            "/api/auth/login",
+            json={"email": "login2@example.com", "password": "not the password"},
+        )
+        assert response.status_code == 401
+
+    def test_login_for_an_unknown_email_fails_identically(self, client: TestClient) -> None:
+        """The error must not reveal whether an account exists."""
+        response = client.post(
+            "/api/auth/login",
+            json={"email": "nobody@example.com", "password": "a good long password"},
+        )
+        assert response.status_code == 401
+        assert response.json()["detail"] == "incorrect email or password"
+
+    def test_duplicate_registration_is_rejected(self, client: TestClient) -> None:
+        auth(client, email="dupe@example.com")
+        response = client.post(
+            "/api/auth/register",
+            json={
+                "email": "dupe@example.com",
+                "password": "a good long password",
+                "display_name": "Dupe",
+            },
+        )
+        assert response.status_code == 409
+
+    def test_short_passwords_are_rejected(self, client: TestClient) -> None:
+        response = client.post(
+            "/api/auth/register",
+            json={"email": "short@example.com", "password": "abc", "display_name": "S"},
+        )
+        assert response.status_code == 422
+
+    def test_the_response_never_contains_a_password_hash(self, client: TestClient) -> None:
+        response = client.post(
+            "/api/auth/register",
+            json={
+                "email": "leak@example.com",
+                "password": "a good long password",
+                "display_name": "Leak",
+            },
+        )
+        assert "password" not in response.text.lower().replace("access_token", "")
+
+    def test_health_stays_public(self, client: TestClient) -> None:
+        """Probes must not need credentials."""
+        assert client.get("/health").status_code == 200
+        assert client.get("/api/connectors").status_code == 200
+
+
+class TestAuthorization:
+    PROTECTED: tuple[tuple[str, str], ...] = (
+        ("post", "/api/wishlist/import"),
+        ("post", "/api/sourcing/search"),
+        ("post", "/api/sourcing/from-wishlist"),
+        ("post", "/api/requests"),
+        ("get", "/api/requests"),
+    )
+
+    @pytest.mark.parametrize(("method", "path"), PROTECTED)
+    def test_endpoints_require_authentication(
+        self, client: TestClient, method: str, path: str
+    ) -> None:
+        # GET takes no body; only POST endpoints get one.
+        kwargs = {"json": {}} if method == "post" else {}
+        response = getattr(client, method)(path, **kwargs)
+        assert response.status_code == 401, f"{method.upper()} {path} was not protected"
+
+    def test_a_garbage_token_is_rejected(self, client: TestClient) -> None:
+        response = client.get(
+            "/api/auth/me", headers={"Authorization": "Bearer not-a-real-token"}
+        )
+        assert response.status_code == 401
+
+    def test_a_buyer_cannot_bid(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        created = client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings size 6"},
+        ).json()
+        response = client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=buyer_headers,
+            json={"title": "mine", "price": {"amount_cents": 100}},
+        )
+        assert response.status_code == 403
+
+    def test_a_seller_cannot_post_a_request(
+        self, client: TestClient, seller_headers: dict[str, str]
+    ) -> None:
+        response = client.post(
+            "/api/requests", headers=seller_headers, json={"query": "Nike hoodie"}
+        )
+        assert response.status_code == 403
+
+    def test_another_buyer_cannot_read_a_request(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        """404 rather than 403, so ids are not confirmed to people who cannot see them."""
+        created = client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings size 6"},
+        ).json()
+        intruder = auth(client, email="intruder@example.com", roles=["buyer"])
+        assert client.get(f"/api/requests/{created['id']}", headers=intruder).status_code == 404
+
+    def test_a_buyer_cannot_accept_an_offer_on_someone_elses_request(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings size 6"},
+        ).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=seller_headers,
+            json={"title": "Align Leggings", "price": {"amount_cents": 3000}},
+        ).json()
+
+        intruder = auth(client, email="thief@example.com", roles=["buyer"])
+        assert client.post(f"/api/offers/{offer['id']}/accept", headers=intruder).status_code == 404
+
+    def test_a_seller_only_sees_their_own_bids(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        """Competing sellers must not see each other's prices."""
+        created = client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings size 6"},
+        ).json()
+        client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=seller_headers,
+            json={"title": "First", "price": {"amount_cents": 3000}},
+        )
+        rival = auth(client, email="rival@example.com", roles=["seller"])
+        client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=rival,
+            json={"title": "Second", "price": {"amount_cents": 2500}},
+        )
+
+        seen = client.get(f"/api/requests/{created['id']}", headers=rival).json()["offers"]
+        assert [offer["title"] for offer in seen] == ["Second"]
+
+        owner_view = client.get(
+            f"/api/requests/{created['id']}", headers=buyer_headers
+        ).json()["offers"]
+        assert len(owner_view) == 2
+
+    def test_a_seller_can_withdraw_their_own_bid(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings size 6"},
+        ).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=seller_headers,
+            json={"title": "Align Leggings", "price": {"amount_cents": 3000}},
+        ).json()
+
+        withdrawn = client.post(f"/api/offers/{offer['id']}/withdraw", headers=seller_headers)
+        assert withdrawn.status_code == 200
+        assert withdrawn.json()["status"] == "withdrawn"
+
+    def test_a_seller_cannot_withdraw_someone_elses_bid(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings size 6"},
+        ).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=seller_headers,
+            json={"title": "Align Leggings", "price": {"amount_cents": 3000}},
+        ).json()
+
+        rival = auth(client, email="rival2@example.com", roles=["seller"])
+        assert client.post(
+            f"/api/offers/{offer['id']}/withdraw", headers=rival
+        ).status_code == 404
+
+    def test_a_withdrawn_bid_leaves_the_buyers_results(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings, size 6, black, under $60"},
+        ).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=seller_headers,
+            json={"title": "Lululemon Align Leggings Black Size 6",
+                  "price": {"amount_cents": 3000}},
+        ).json()
+        client.post(f"/api/offers/{offer['id']}/withdraw", headers=seller_headers)
+
+        sourced = client.post(
+            "/api/sourcing/search",
+            headers=buyer_headers,
+            json={"items": [created["item"]], "connectors": ["seller_offers"]},
+        )
+        assert sourced.json()["items"][0]["results"] == []

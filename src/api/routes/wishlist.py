@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, status
 
 from src.api.deps import get_wishlist_importer
 from src.api.schemas import WishlistImportRequest
+from src.auth.dependencies import CurrentUser
 from src.core.errors import WishlistImportError
 from src.models.wishlist import WishlistImportResult
 
@@ -12,7 +13,9 @@ router = APIRouter(prefix="/api/wishlist", tags=["wishlist"])
 
 
 @router.post("/import", response_model=WishlistImportResult)
-async def import_wishlist(payload: WishlistImportRequest) -> WishlistImportResult:
+async def import_wishlist(
+    payload: WishlistImportRequest, user: CurrentUser
+) -> WishlistImportResult:
     """Import a buyer's wishlist and normalize it into canonical search intents."""
     importer = get_wishlist_importer()
     try:

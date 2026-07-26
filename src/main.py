@@ -8,11 +8,20 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from config.settings import get_settings
-from src.api.routes import health, offers, sourcing, wishlist
+from src.api.routes import auth, health, offers, sourcing, wishlist
 from src.core.logging import configure_logging
 
 settings = get_settings()
 configure_logging(settings.log_level)
+
+# Refuse to start a production deployment with development secrets. A default
+# JWT key means anyone can mint a token for any account.
+_insecure = settings.get_insecure_defaults()
+if settings.is_production() and _insecure:
+    raise RuntimeError(
+        "refusing to start in production with insecure settings: "
+        + ", ".join(_insecure)
+    )
 
 app = FastAPI(
     title="Rewear",
@@ -31,6 +40,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(health.router)
 app.include_router(wishlist.router)
 app.include_router(sourcing.router)

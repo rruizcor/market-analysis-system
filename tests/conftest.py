@@ -12,6 +12,7 @@ from src.models.common import Condition, Money, SellerRef
 from src.models.listing import Listing
 from src.models.wishlist import CanonicalItem
 from src.services.offers import InMemoryOfferRepository, OfferRepository, SqlOfferRepository
+from src.services.users import InMemoryUserRepository, SqlUserRepository, UserRepository
 
 SQLITE_MEMORY_URL = "sqlite+aiosqlite:///:memory:"
 
@@ -47,6 +48,21 @@ async def repo(request: pytest.FixtureRequest) -> AsyncIterator[OfferRepository]
     await create_all(engine)
     try:
         yield SqlOfferRepository(create_session_factory(engine))
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(params=["memory", "sqlite"])
+async def user_repo(request: pytest.FixtureRequest) -> AsyncIterator[UserRepository]:
+    """Yields each user repository implementation in turn."""
+    if request.param == "memory":
+        yield InMemoryUserRepository()
+        return
+
+    engine = create_engine(SQLITE_MEMORY_URL)
+    await create_all(engine)
+    try:
+        yield SqlUserRepository(create_session_factory(engine))
     finally:
         await engine.dispose()
 

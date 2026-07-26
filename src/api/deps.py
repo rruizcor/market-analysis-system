@@ -12,12 +12,19 @@ from functools import lru_cache
 from config.settings import Settings, get_settings
 from src.connectors.registry import ConnectorRegistry, build_default_registry
 from src.core.logging import get_logger
-from src.database.session import create_session_factory, engine_from_settings
+from src.database.session import SessionFactory, create_session_factory, engine_from_settings
 from src.services.offers import InMemoryOfferRepository, OfferRepository, SqlOfferRepository
 from src.services.sourcing import SourcingService
+from src.services.users import InMemoryUserRepository, SqlUserRepository, UserRepository
 from src.wishlist.importer import WishlistImporter
 
 logger = get_logger(__name__)
+
+
+@lru_cache(maxsize=1)
+def _session_factory() -> SessionFactory:
+    """One engine and session factory shared by every repository."""
+    return create_session_factory(engine_from_settings(get_settings()))
 
 
 @lru_cache(maxsize=1)
@@ -25,9 +32,17 @@ def get_offer_repository() -> OfferRepository:
     settings = get_settings()
     if settings.uses_database:
         logger.info("using database persistence")
-        return SqlOfferRepository(create_session_factory(engine_from_settings(settings)))
+        return SqlOfferRepository(_session_factory())
     logger.warning("using in-memory persistence — state resets on restart")
     return InMemoryOfferRepository()
+
+
+@lru_cache(maxsize=1)
+def get_user_repository() -> UserRepository:
+    settings = get_settings()
+    if settings.uses_database:
+        return SqlUserRepository(_session_factory())
+    return InMemoryUserRepository()
 
 
 @lru_cache(maxsize=1)
@@ -45,8 +60,13 @@ def get_wishlist_importer(settings: Settings | None = None) -> WishlistImporter:
 
 def reset_dependencies() -> None:
     """Clear cached singletons. Used by tests to isolate state between cases."""
-    repository = get_offer_repository()
-    if isinstance(repository, InMemoryOfferRepository):
-        repository.clear()
+    offers = get_offer_repository()
+    if isinstance(offers, InMemoryOfferRepository):
+        offers.clear()
+    users = get_user_repository()
+    if isinstance(users, InMemoryUserRepository):
+        users.clear()
     get_connector_registry.cache_clear()
     get_offer_repository.cache_clear()
+    get_user_repository.cache_clear()
+    _session_factory.cache_clear()

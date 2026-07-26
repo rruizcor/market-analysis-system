@@ -8,7 +8,7 @@ those results through the same ranking pipeline.
 ## How it works
 
 ```
-wishlist (paste / CSV / public Amazon URL)
+wishlist (paste / marketplace links / CSV / public Amazon URL)
     -> normalize into canonical items   (brand, size, color, category, budget)
     -> fan out across connectors        (concurrent, per-connector timeout)
     -> deduplicate
@@ -46,11 +46,17 @@ uvicorn src.main:app --reload
 No API keys or database are needed to run the default pipeline — the `mock`
 connector ships with a fixture catalog.
 
-Source a wishlist end to end:
+Register, then source a wishlist end to end:
 
 ```bash
+TOKEN=$(curl -s -X POST localhost:8000/api/auth/register \
+  -H 'content-type: application/json' \
+  -d '{"email":"you@example.com","password":"a good long password",
+       "display_name":"You","roles":["buyer"]}' | jq -r .access_token)
+
 curl -X POST localhost:8000/api/sourcing/from-wishlist \
   -H 'content-type: application/json' \
+  -H "Authorization: Bearer $TOKEN" \
   -d '{
         "source": "manual",
         "text": "Lululemon Align leggings, size 6, black, under $60",
@@ -71,19 +77,56 @@ buyers asked for "these *or similar*".
 
 ## API
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/health` | Readiness plus which connectors can actually run |
-| `GET` | `/api/connectors` | Every connector and whether its credentials are present |
-| `POST` | `/api/wishlist/import` | Import and normalize a wishlist |
-| `POST` | `/api/sourcing/search` | Source canonical items and/or free-text queries |
-| `POST` | `/api/sourcing/from-wishlist` | Import + source in one call |
-| `POST` | `/api/requests` | Broadcast a buyer want for resellers to bid on |
-| `GET` | `/api/requests` | Open requests (the seller's feed) |
-| `POST` | `/api/requests/{id}/offers` | Submit a reseller bid |
-| `POST` | `/api/offers/{id}/accept` | Accept a bid |
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| `GET` | `/health` | — | Readiness plus which connectors can actually run |
+| `GET` | `/api/connectors` | — | Every connector and whether its credentials are present |
+| `POST` | `/api/auth/register` | — | Create an account, returns a token |
+| `POST` | `/api/auth/login` | — | Exchange credentials for a token |
+| `GET` | `/api/auth/me` | any | The authenticated caller |
+| `POST` | `/api/wishlist/import` | any | Import and normalize a wishlist |
+| `POST` | `/api/sourcing/search` | any | Source canonical items and/or free-text queries |
+| `POST` | `/api/sourcing/from-wishlist` | any | Import + source in one call |
+| `POST` | `/api/requests` | buyer | Broadcast a want for resellers to bid on |
+| `GET` | `/api/requests` | any | Sellers get the open feed; buyers get their own |
+| `GET` | `/api/requests/{id}` | any | Buyer sees all bids; seller sees only their own |
+| `POST` | `/api/requests/{id}/offers` | seller | Submit a bid |
+| `POST` | `/api/offers/{id}/accept` | buyer | Accept a bid on your own request |
+| `POST` | `/api/offers/{id}/decline` | buyer | Decline a bid on your own request |
+| `POST` | `/api/offers/{id}/withdraw` | seller | Withdraw your own bid |
 
 Interactive docs at `/docs` when the server is running.
+
+## Authentication
+
+Bearer JWTs. Register or log in, then send `Authorization: Bearer <token>`.
+
+```bash
+TOKEN=$(curl -s -X POST localhost:8000/api/auth/register \
+  -H 'content-type: application/json' \
+  -d '{"email":"you@example.com","password":"a good long password",
+       "display_name":"You","roles":["buyer","seller"]}' | jq -r .access_token)
+```
+
+A user can hold both roles — reselling and buying are the same people in
+secondhand clothing.
+
+Identity always comes from the token, never from the request body. A buyer
+cannot post a request as someone else, and a seller cannot supply their own
+`rating` or `sales_count` — those are ranking inputs, so they have to be earned
+from completed sales rather than self-declared.
+
+Ownership rules follow the domain rather than the roles: the buyer who posted a
+request accepts or declines its bids, and the seller who made a bid withdraws
+it. A request belonging to someone else returns **404, not 403**, so the API
+does not confirm an id exists to people who cannot see it.
+
+Passwords are bcrypt-hashed after a SHA-256 pre-hash — bcrypt ignores bytes
+past 72, so without it two long passphrases sharing a prefix would open the
+same account.
+
+In production (`APP_ENV=production`) the app refuses to start with a default or
+short signing key, or with `PERSISTENCE=memory`.
 
 ## Connectors
 
@@ -168,7 +211,7 @@ knows which backend is in use.
 ## Development
 
 ```bash
-pytest              # 290 tests
+pytest              # 358 tests
 mypy src config     # strict
 ruff check src config tests
 ```
@@ -182,7 +225,8 @@ src/
 ├── ranking/       Rank scoring
 ├── connectors/    Connector contract, registry, mock/eBay/partner/seller-offer
 ├── wishlist/      Paste, CSV, and public Amazon import
-├── services/      Sourcing pipeline, offer repositories
+├── auth/          Passwords, tokens, and the role dependencies
+├── services/      Sourcing pipeline, offer and user repositories
 ├── database/      ORM models, session factory, domain mappers
 └── api/           Routes, schemas, dependency wiring
 alembic/           Migrations
@@ -193,9 +237,9 @@ prd.json           Roadmap as user stories (Ralph loop format)
 ## Roadmap
 
 `prd.json` tracks the full backlog. The sourcing pipeline, connector layer,
-wishlist import, HTTP API, the seller bidding layer, and persistence are
-implemented. The main gaps before this is a product: authentication, payments
-and escrow, a frontend, and live marketplace coverage beyond eBay.
+the seller bidding layer, persistence, and authentication are implemented. The
+main gaps before this is a product: payments and escrow, a frontend, and live
+marketplace coverage beyond eBay.
 
 ## License
 

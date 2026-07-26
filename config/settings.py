@@ -8,6 +8,9 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# RFC 7518 §3.2 minimum HMAC key length for HS256.
+MIN_JWT_SECRET_BYTES = 32
+
 
 class Settings(BaseSettings):
     """
@@ -113,10 +116,21 @@ class Settings(BaseSettings):
         return self.app_env.lower() in {"production", "prod"}
 
     def get_insecure_defaults(self) -> list[str]:
-        """Settings that must be changed before running in production."""
+        """Settings that must be changed before running in production.
+
+        Startup fails on any of these when APP_ENV is production: a guessable
+        signing key lets anyone mint a token for any account.
+        """
         problems: list[str] = []
         if self.jwt_secret_key == "CHANGE-THIS-IN-PRODUCTION":
-            problems.append("JWT_SECRET_KEY")
+            problems.append("JWT_SECRET_KEY is still the default")
+        elif len(self.jwt_secret_key.encode()) < MIN_JWT_SECRET_BYTES:
+            # RFC 7518 §3.2: an HMAC key should be at least as long as the hash.
+            problems.append(
+                f"JWT_SECRET_KEY is shorter than {MIN_JWT_SECRET_BYTES} bytes"
+            )
+        if self.persistence.strip().lower() != "database":
+            problems.append("PERSISTENCE is not 'database' (state would not survive)")
         return problems
 
 

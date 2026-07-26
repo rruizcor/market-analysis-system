@@ -154,10 +154,49 @@ Alembic migrations.
   `Base.metadata.create_all`. Cheap, and it is the only thing standing between
   us and silent migration drift.
 
+## Session: Authentication and per-user scoping (US-017)
+JWT auth, buyer/seller roles, and ownership rules on every endpoint.
+
+**What was built**
+- `src/auth/`: bcrypt password hashing, PyJWT token issue/verify, and the
+  FastAPI dependencies (`CurrentUser`, `BuyerUser`, `SellerUser`).
+- `UserRepository` with in-memory and SQL implementations, migration `0002`.
+- `/api/auth/register|login|me`, plus a new `/api/offers/{id}/withdraw`.
+- Production startup guard: refuses a default or short JWT key, or
+  `PERSISTENCE=memory`, when `APP_ENV=production`.
+- 358 tests.
+
+**Two real security holes closed:**
+- `buyer_id` was accepted from the request body — anyone could post a request
+  as anyone else. It now comes from the token.
+- The bidder supplied their whole `SellerRef`, **including `rating` and
+  `sales_count`**, which feed the ranking directly. A seller could hand
+  themselves a 5.0 rating and 99,999 sales and outrank everyone. Seller
+  identity now comes from the token, and rating/sales stay unset until earned.
+
+**Learnings for future iterations:**
+- The PRD said "sellers can only accept or withdraw their own offers". That
+  conflates two actors: accepting is a *buyer* action (the buyer chooses among
+  bids). Implemented as accept/decline = buyer-only, withdraw = seller-only.
+- **Dependency swaps.** `passlib` is unusable: it breaks against bcrypt 5.x and
+  imports `crypt`, removed in Python 3.13. `python-jose` is unmaintained.
+  Replaced with `bcrypt` and `PyJWT` directly. Do not reintroduce either.
+- bcrypt silently ignores bytes past 72, so passwords are SHA-256'd first.
+  Without it, two long passphrases sharing a 72-byte prefix open the same
+  account — `test_long_passwords_are_not_truncated` guards this.
+- `get_current_user` loads the user rather than trusting token claims, so a
+  disabled account stops working immediately instead of at token expiry.
+- Unauthorized access to someone else's record returns **404, not 403**: a 403
+  confirms the id exists.
+- `email_validator` rejects `.test` domains, so test emails must use
+  `example.com`. This cost a round of confusing failures.
+- Login verifies a dummy hash when no account matches, so response time does
+  not reveal whether an email is registered.
+
 ## Next Steps
-- ~~US-016: persistence.~~ Done. `OfferRepository` is already an interface, so a Postgres
+- ~~US-016: persistence.~~ Done.
+- ~~US-017: authentication.~~ Done. `OfferRepository` is already an interface, so a Postgres
   implementation is a swap rather than a rewrite. NOTE: this proved optimistic —
   the interface also had to become async. See the persistence session above.
-- US-017: authentication and per-user scoping. Now unblocked by persistence.
 - US-020: the buyer frontend. The API already returns per-result `reasons`
   specifically so the UI can explain a ranking instead of hiding it.

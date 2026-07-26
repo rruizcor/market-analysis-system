@@ -9,6 +9,7 @@ from src.api.schemas import (
     WishlistSourcingRequest,
     WishlistSourcingResponse,
 )
+from src.auth.dependencies import CurrentUser
 from src.core.errors import WishlistImportError
 from src.models.results import SourcingResponse
 from src.models.wishlist import CanonicalItem
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/api/sourcing", tags=["sourcing"])
 
 
 @router.post("/search", response_model=SourcingResponse)
-async def search(payload: SourcingRequest) -> SourcingResponse:
+async def search(payload: SourcingRequest, user: CurrentUser) -> SourcingResponse:
     """Source canonical items and/or free-text queries across every connector."""
     items: list[CanonicalItem] = list(payload.items)
     for query in payload.queries:
@@ -37,7 +38,9 @@ async def search(payload: SourcingRequest) -> SourcingResponse:
 
 
 @router.post("/from-wishlist", response_model=WishlistSourcingResponse)
-async def source_from_wishlist(payload: WishlistSourcingRequest) -> WishlistSourcingResponse:
+async def source_from_wishlist(
+    payload: WishlistSourcingRequest, user: CurrentUser
+) -> WishlistSourcingResponse:
     """Import a wishlist and source every item in one call.
 
     This is the product's core loop: the buyer hands over a list, and gets back

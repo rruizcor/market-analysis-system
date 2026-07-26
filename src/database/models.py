@@ -27,6 +27,20 @@ from src.database.base import Base
 _TITLE_LEN = 512
 
 
+class UserRow(Base):
+    """A user account. The email index is unique — it is the login identifier."""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    display_name: Mapped[str] = mapped_column(String(128))
+    password_hash: Mapped[str] = mapped_column(String(128))
+    roles: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
 class BuyerRequestRow(Base):
     """A buyer's open want, with its canonical item flattened into columns."""
 

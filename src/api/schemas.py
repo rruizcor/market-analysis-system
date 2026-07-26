@@ -1,12 +1,16 @@
 """Request and response bodies for the HTTP API."""
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
-from src.models.common import Condition, Money, SellerRef
+from src.models.common import Condition, Money
 from src.models.offers import BuyerRequest, SellerOffer
 from src.models.results import SourcingResponse
+from src.models.users import User, UserRole
 from src.models.wishlist import CanonicalItem, WishlistImportResult, WishlistSourceType
+
+# Long enough to matter, short enough not to annoy. Enforced at registration.
+MIN_PASSWORD_LENGTH = 10
 
 
 class WishlistImportRequest(BaseModel):
@@ -63,10 +67,33 @@ class ConnectorInfo(BaseModel):
     configured: bool
 
 
-class BuyerRequestCreate(BaseModel):
-    """Broadcast a want that resellers can bid against."""
+class RegisterRequest(BaseModel):
+    """Create an account."""
 
-    buyer_id: str = Field(min_length=1)
+    email: EmailStr
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=256)
+    display_name: str = Field(min_length=1, max_length=128)
+    roles: list[UserRole] = Field(default_factory=lambda: [UserRole.BUYER])
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=256)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: User
+
+
+class BuyerRequestCreate(BaseModel):
+    """Broadcast a want that resellers can bid against.
+
+    The buyer is taken from the access token, never from the body — a
+    client-supplied buyer id would let anyone post requests as anyone else.
+    """
+
     item: CanonicalItem | None = None
     query: str | None = Field(default=None, description="Free text, parsed if item is omitted")
 
@@ -78,9 +105,13 @@ class BuyerRequestCreate(BaseModel):
 
 
 class SellerOfferCreate(BaseModel):
-    """A reseller's bid on an open buyer request."""
+    """A reseller's bid on an open buyer request.
 
-    seller: SellerRef
+    The seller identity comes from the access token. Accepting a client-supplied
+    ``SellerRef`` would let a bidder invent their own rating and sales history —
+    both of which feed the ranking.
+    """
+
     title: str = Field(min_length=1)
     price: Money
     shipping: Money = Field(default_factory=Money.zero)

@@ -261,15 +261,18 @@
       "description": "As a buyer or seller, I need an account, so that my wishlists and offers are mine alone.",
       "acceptanceCriteria": [
         "Registration and login issue JWTs signed with JWT_SECRET_KEY",
-        "Buyer and seller roles are distinguished",
-        "Wishlist, request, and offer endpoints require authentication",
-        "A user can only read and modify their own records",
-        "Sellers can only accept or withdraw their own offers",
-        "Startup refuses the default JWT secret when APP_ENV is production"
+        "Buyer and seller roles are distinguished, and a user may hold both",
+        "Wishlist, sourcing, request, and offer endpoints require authentication",
+        "Buyer and seller identity come from the token, never from the request body",
+        "A buyer sees every offer on their own request; a seller sees only their own",
+        "Only the buyer who owns a request may accept or decline its offers",
+        "Only the seller who made an offer may withdraw it",
+        "A request belonging to another user returns 404, not 403",
+        "Startup refuses a default, short, or non-durable configuration in production"
       ],
       "priority": 17,
-      "passes": false,
-      "notes": "get_insecure_defaults() already reports the unsafe default; wire it into startup."
+      "passes": true,
+      "notes": "The PRD originally said 'sellers can only accept or withdraw their own offers'. Accepting is a buyer action - the buyer chooses among bids - so accept/decline are buyer-only and withdraw is seller-only. Closed two spoofing holes: buyer_id and the seller's SellerRef (including its rating) used to be client-supplied."
     },
     {
       "id": "US-018",

@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from src.database.models import BuyerRequestRow, SellerOfferRow
+from src.database.models import BuyerRequestRow, SellerOfferRow, UserRow
 from src.models.common import Condition, Money, SellerRef
 from src.models.offers import BuyerRequest, OfferStatus, SellerOffer
+from src.models.users import User, UserAccount, UserRole
 from src.models.wishlist import CanonicalItem, WishlistSourceType
 
 
@@ -28,6 +29,33 @@ def _money(cents: int | None, currency: str | None) -> Money | None:
     if cents is None:
         return None
     return Money(amount_cents=cents, currency=currency or "USD")
+
+
+def account_to_row(account: UserAccount) -> UserRow:
+    user = account.user
+    return UserRow(
+        id=user.id,
+        email=user.email,
+        display_name=user.display_name,
+        password_hash=account.password_hash,
+        roles=[role.value for role in user.roles],
+        created_at=user.created_at,
+        disabled=user.disabled,
+    )
+
+
+def row_to_account(row: UserRow) -> UserAccount:
+    return UserAccount(
+        user=User(
+            id=row.id,
+            email=row.email,
+            display_name=row.display_name,
+            roles=[UserRole(role) for role in (row.roles or [])],
+            created_at=_aware(row.created_at),
+            disabled=row.disabled,
+        ),
+        password_hash=row.password_hash,
+    )
 
 
 def request_to_row(request: BuyerRequest) -> BuyerRequestRow:

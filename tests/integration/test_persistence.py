@@ -17,6 +17,21 @@ from src.wishlist.text_parser import parse_item_text
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
+def _register(client: object, email: str, roles: list[str]) -> dict[str, str]:
+    """Register a user against a live TestClient and return their auth header."""
+    response = client.post(  # type: ignore[attr-defined]
+        "/api/auth/register",
+        json={
+            "email": email,
+            "password": "a good long password",
+            "display_name": email,
+            "roles": roles,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
 def _make_request() -> BuyerRequest:
     item = parse_item_text("Lululemon Align leggings, size 6, black, under $60")
     assert item is not None
@@ -142,38 +157,34 @@ class TestDatabaseBackedApi:
             with TestClient(app) as client:
                 assert client.get("/health").json()["status"] == "healthy"
 
+                buyer = _register(client, "buyer@example.com", ["buyer"])
+                seller = _register(client, "seller@example.com", ["seller"])
+
                 created = client.post(
                     "/api/requests",
-                    json={
-                        "buyer_id": "buyer-1",
-                        "query": "Lululemon Align leggings, size 6, black, under $60",
-                    },
+                    headers=buyer,
+                    json={"query": "Lululemon Align leggings, size 6, black, under $60"},
                 )
-                assert created.status_code == 201
+                assert created.status_code == 201, created.text
                 request_id = created.json()["id"]
                 item = created.json()["item"]
 
                 offer = client.post(
                     f"/api/requests/{request_id}/offers",
+                    headers=seller,
                     json={
-                        "seller": {
-                            "id": "reseller-1",
-                            "display_name": "Sarah's Closet",
-                            "platform": "rewear",
-                            "rating": 4.9,
-                            "sales_count": 400,
-                        },
                         "title": "Lululemon Align Leggings Black Size 6",
                         "price": {"amount_cents": 3000},
                         "shipping": {"amount_cents": 400},
                         "condition": "excellent",
                     },
                 )
-                assert offer.status_code == 201
+                assert offer.status_code == 201, offer.text
 
                 # The stored bid must still win against crawled inventory.
                 sourced = client.post(
                     "/api/sourcing/search",
+                    headers=buyer,
                     json={
                         "items": [item],
                         "connectors": ["mock", "seller_offers"],
@@ -185,7 +196,7 @@ class TestDatabaseBackedApi:
                 assert best["landed_cost"]["amount_cents"] == 3400
 
                 # And it must be readable back out of the database.
-                detail = client.get(f"/api/requests/{request_id}").json()
+                detail = client.get(f"/api/requests/{request_id}", headers=buyer).json()
                 assert len(detail["offers"]) == 1
         finally:
             get_settings.cache_clear()
@@ -220,10 +231,14 @@ class TestDatabaseBackedApi:
 
         try:
             with TestClient(app) as client:
-                client.post(
+                buyer = _register(client, "buyer@example.com", ["buyer"])
+                created = client.post(
                     "/api/requests",
-                    json={"buyer_id": "buyer-1", "query": "Nike hoodie grey size M"},
+                    headers=buyer,
+                    json={"query": "Nike hoodie grey size M"},
                 )
+                assert created.status_code == 201, created.text
+                buyer_id = created.json()["buyer_id"]
         finally:
             get_settings.cache_clear()
             reset_dependencies()
@@ -231,9 +246,12 @@ class TestDatabaseBackedApi:
         connection = sqlite3.connect(database)
         try:
             rows = list(connection.execute("select buyer_id, item_brand from buyer_requests"))
+            users = list(connection.execute("select email from users"))
         finally:
             connection.close()
-        assert rows == [("buyer-1", "nike")]
+        assert rows == [(buyer_id, "nike")]
+        # The account was written too, not just the request.
+        assert users == [("buyer@example.com",)]
 
 
 class TestMigrations:
