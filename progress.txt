@@ -193,9 +193,51 @@ JWT auth, buyer/seller roles, and ownership rules on every endpoint.
 - Login verifies a dummy hash when no account matches, so response time does
   not reveal whether an email is registered.
 
+## Session: Buyer frontend (US-020)
+React + TypeScript + Vite + Tailwind in `frontend/`, verified in a real browser.
+
+**What was built**
+- Auth (register/sign-in), session in localStorage verified against `/me`.
+- Import panel covering paste, marketplace links, CSV upload, and Amazon URL.
+- Results view: landed cost, savings, seller trust, match/price/seller
+  sub-scores, and the backend's ranking `reasons` — all visible, not hidden.
+- Loading skeleton, API error state, skipped-line reporting, and connector
+  failure notices.
+- `verify.mjs` drives Chromium through the whole flow: 15/15 checks.
+- 13 vitest unit tests; tsc strict clean.
+
+**Learnings for future iterations:**
+- The environment's Chromium is pinned to a build the npm `playwright` package
+  does not expect. Launch with `executablePath: '/opt/pw-browsers/chromium'`;
+  never run `npx playwright install`.
+- Two of my first verification checks were **too weak to prove anything**: a
+  savings assertion of `count >= 0` (always true) and a partial-failure check
+  against an *unconfigured* connector, which is skipped rather than errored so
+  `connector_errors` stayed empty. Fixed by importing a CSV (which carries
+  prices, so savings exist) and by running the API with
+  `POSHMARK_PARTNER_TOKEN` set, making Poshmark configured-but-unimplemented
+  and therefore a genuine failure. A green check that cannot fail is worse than
+  no check.
+- The first render repeated the same connector-failure banner under every item.
+  `sharedConnectorErrors` now hoists failures common to all items into one
+  notice; per-item notices show only what is unique to them.
+- Vite proxies `/api` and `/health` to :8000, so the client uses relative paths
+  and there is no CORS preflight in development.
+- `email_validator` rejects `.test` domains, so browser fixtures use
+  `example.com` — same trap as the auth tests.
+
+**Known limitations (deliberate, not oversights):**
+- Buyer side only. Sellers can register and the API serves them, but there is
+  no UI for browsing open requests or bidding.
+- The token lives in localStorage, readable by any script on the origin. It
+  should become an httpOnly cookie before real accounts exist.
+
 ## Next Steps
 - ~~US-016: persistence.~~ Done.
-- ~~US-017: authentication.~~ Done. `OfferRepository` is already an interface, so a Postgres
+- ~~US-017: authentication.~~ Done.
+- ~~US-020: buyer frontend.~~ Done.
+- US-021 (seller onboarding) would give the seller side a UI and real supply.
+- US-018 (saved searches + price alerts) is unblocked now that state persists. `OfferRepository` is already an interface, so a Postgres
   implementation is a swap rather than a rewrite. NOTE: this proved optimistic —
   the interface also had to become async. See the persistence session above.
 - US-020: the buyer frontend. The API already returns per-result `reasons`

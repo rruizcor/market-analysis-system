@@ -208,6 +208,23 @@ produces exactly the schema the ORM models declare, so the two cannot drift.
 Nothing downstream — routes, the seller-offer connector, the sourcing pipeline —
 knows which backend is in use.
 
+## Frontend
+
+A React + TypeScript + Vite buyer interface lives in `frontend/`.
+
+```bash
+uvicorn src.main:app --reload      # terminal 1
+cd frontend && npm install && npm run dev   # terminal 2 -> localhost:5173
+```
+
+It covers registration, all four import paths, and a results view that shows
+each option's landed cost, savings, seller trust, and — visibly, not tucked
+away — the match/price/seller sub-scores and the backend's own ranking reasons.
+Connector failures are named while surviving sources still render.
+
+`npm run verify` drives a real Chromium through the whole flow. See
+`frontend/README.md`. The seller side has no UI yet.
+
 ## Development
 
 ```bash
@@ -230,6 +247,7 @@ src/
 ├── database/      ORM models, session factory, domain mappers
 └── api/           Routes, schemas, dependency wiring
 alembic/           Migrations
+frontend/          React + TypeScript buyer interface
 config/settings.py All configuration from environment variables
 prd.json           Roadmap as user stories (Ralph loop format)
 ```
@@ -238,8 +256,8 @@ prd.json           Roadmap as user stories (Ralph loop format)
 
 `prd.json` tracks the full backlog. The sourcing pipeline, connector layer,
 the seller bidding layer, persistence, and authentication are implemented. The
-main gaps before this is a product: payments and escrow, a frontend, and live
-marketplace coverage beyond eBay.
+main gaps before this is a product: payments and escrow, a seller-side UI, and
+live marketplace coverage beyond eBay.
 
 ## License
 

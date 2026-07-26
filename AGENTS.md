@@ -160,6 +160,25 @@ an off-brand item beat an exact match. See
   singleton — swap `get_offer_repository` for a database implementation.
 - Map `WishlistImportError` to 400, unknown ids to 404.
 
+### Frontend (`frontend/`)
+
+- Types in `src/types.ts` mirror the backend Pydantic models. Change a response
+  model and you must change both.
+- Money arrives as minor units. Divide only in `formatMoney`, at display time —
+  never store or compute on a float.
+- Ranking explanations are part of the product, not debug output. Every result
+  card shows the match/price/seller sub-scores and the backend's `reasons`.
+- Connector failures must stay visible. `sharedConnectorErrors` hoists failures
+  common to every item into one notice; per-item notices show only what is
+  unique to that item.
+- New interactive element? Give it a `data-testid` and assert it in
+  `verify.mjs` — that script is US-020's definition of done.
+- The dev server proxies `/api` and `/health` to :8000, so the client uses
+  relative paths only. Do not hardcode an API origin.
+- Chromium is pinned in this environment; `verify.mjs` launches
+  `/opt/pw-browsers/chromium` rather than downloading. Never run
+  `npx playwright install`.
+
 ### Testing
 
 - `asyncio_mode = "auto"`, so async tests need no decorator.

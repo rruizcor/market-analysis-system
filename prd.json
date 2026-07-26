@@ -310,15 +310,19 @@
       "description": "As a buyer, I want a web interface, so that I can use the product without curl.",
       "acceptanceCriteria": [
         "React + TypeScript + Vite app with Tailwind styling",
-        "Wishlist import screen covering paste, CSV upload, and Amazon URL",
+        "Wishlist import covering paste, marketplace links, CSV upload, and Amazon URL",
+        "Registration and sign-in, with the session surviving a page reload",
         "Results view showing landed cost, savings, seller trust, and match reasons",
-        "A result's ranking explanation is visible, not hidden",
-        "Loading and partial-failure states render when a connector errors",
-        "Verified in a browser before the story is considered complete"
+        "The ranking explanation is visible: match, price, and seller sub-scores per result",
+        "Loading skeleton while sourcing, and an error state when the API fails",
+        "Partial connector failure is named and results from surviving sources still render",
+        "Failures common to every item are reported once, not repeated per item",
+        "Skipped wishlist lines are reported back to the buyer",
+        "Verified in a real browser: npm run verify, 15/15 checks"
       ],
       "priority": 20,
-      "passes": false,
-      "notes": "Reasons are already returned by the API specifically so the UI can explain rankings."
+      "passes": true,
+      "notes": "Buyer side only — sellers can register but have no UI for browsing open requests or bidding. Token lives in localStorage; should become an httpOnly cookie before real accounts. verify.mjs drives Chromium and is the story's definition of done."
     },
     {
       "id": "US-021",
