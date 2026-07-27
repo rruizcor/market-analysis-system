@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, model_validator
 
 from src.models.common import Condition, Money
+from src.models.ledger import LedgerEntry
 from src.models.offers import BuyerRequest, SellerOffer
 from src.models.results import SourcingResponse
 from src.models.users import User, UserRole
@@ -180,3 +181,27 @@ class SellerBid(BaseModel):
 
     offer: SellerOffer
     request: RequestView
+
+
+class CheckoutRequest(BaseModel):
+    """Buy an accepted bid."""
+
+    offer_id: str = Field(min_length=1)
+
+
+class ShipRequest(BaseModel):
+    tracking: str | None = Field(default=None, max_length=128)
+
+
+class DisputeRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class LedgerView(BaseModel):
+    """An order's audit trail plus the balance each account nets to."""
+
+    order_id: str
+    entries: list[LedgerEntry]
+    balances: dict[str, int] = Field(
+        description="Net cents per account, derived by replaying entries"
+    )

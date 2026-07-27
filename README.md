@@ -95,6 +95,12 @@ buyers asked for "these *or similar*".
 | `POST` | `/api/offers/{id}/accept` | buyer | Accept a bid on your own request |
 | `POST` | `/api/offers/{id}/decline` | buyer | Decline a bid on your own request |
 | `POST` | `/api/offers/{id}/withdraw` | seller | Withdraw your own bid |
+| `POST` | `/api/orders` | buyer | Buy an accepted bid; captures into escrow |
+| `GET` | `/api/orders` | any | Orders you are a party to |
+| `POST` | `/api/orders/{id}/ship` | seller | Mark shipped; starts the release clock |
+| `POST` | `/api/orders/{id}/confirm` | buyer | Confirm delivery; settles the order |
+| `POST` | `/api/orders/{id}/dispute` | buyer | Raise a claim; freezes settlement |
+| `GET` | `/api/orders/{id}/ledger` | party | The audit trail and account balances |
 
 Interactive docs at `/docs` when the server is running.
 
@@ -128,6 +134,52 @@ same account.
 
 In production (`APP_ENV=production`) the app refuses to start with a default or
 short signing key, or with `PERSISTENCE=memory`.
+
+## Payments and escrow
+
+> **This has never moved real money.** The default provider is a simulator. A
+> Stripe adapter exists but has never run against Stripe — see the warning in
+> `src/payments/stripe_provider.py` and US-033 before enabling it. There is
+> also a **money transmitter licensing question**: holding buyer funds on your
+> own balance is regulated in most US states, which is what Stripe Connect
+> exists to avoid. That needs legal review, not a code review.
+
+Money moves in one shape: capture into escrow, hold, then either settle or
+refund.
+
+```
+checkout ──capture──▶ HELD ──ship──▶ SHIPPED ──confirm──▶ DELIVERED ──▶ RELEASED
+                       │              │                                  ▲
+                       │              └──────── auto-release ────────────┘
+                       └──▶ DISPUTED ──▶ REFUNDED | RELEASED
+```
+
+Three rules the tests hold it to:
+
+| Rule | Why |
+|---|---|
+| **The fee split reconstructs the total, to the cent** | Computing fee and payout independently loses or invents money when rounding falls badly. The fee is rounded once; the payout is the remainder. |
+| **Escrow nets to zero on every terminal order** | Derived by replaying the ledger, not stored. If it is non-zero, money went missing. |
+| **Every transaction balances** | Debits equal credits, enforced in the model — an unbalanced transaction cannot be constructed, let alone posted. |
+
+Every provider call carries an idempotency key derived from the order, so a
+checkout retried after a timeout collapses onto the original charge instead of
+billing twice. A shipped order settles on its own after
+`ESCROW_AUTO_RELEASE_DAYS`, so a buyer who stops responding cannot withhold a
+seller's money indefinitely.
+
+The ledger is append-only. Correcting it means posting a reversing transaction,
+never editing history.
+
+```
+$ curl .../api/orders/<id>/ledger
+capture          escrow    debit  $ 34.00
+capture          buyer     credit $ 34.00
+release_fee      platform  debit  $  2.89
+release_payout   seller    debit  $ 31.11
+release_payout   escrow    credit $ 34.00
+balances: buyer -$34.00 | escrow $0.00 | platform $2.89 | seller $31.11
+```
 
 ## Connectors
 
@@ -233,7 +285,7 @@ flows. See `frontend/README.md`.
 ## Development
 
 ```bash
-pytest              # 358 tests
+pytest              # 508 tests
 mypy src config     # strict
 ruff check src config tests
 ```
@@ -248,6 +300,7 @@ src/
 ├── connectors/    Connector contract, registry, mock/eBay/partner/seller-offer
 ├── wishlist/      Paste, CSV, and public Amazon import
 ├── auth/          Passwords, tokens, and the role dependencies
+├── payments/      Provider interface, simulator, Stripe adapter, fee split
 ├── services/      Sourcing pipeline, offer and user repositories
 ├── database/      ORM models, session factory, domain mappers
 └── api/           Routes, schemas, dependency wiring
@@ -261,8 +314,8 @@ prd.json           Roadmap as user stories (Ralph loop format)
 
 `prd.json` tracks the full backlog. The sourcing pipeline, connector layer,
 the seller bidding layer, persistence, and authentication are implemented. The
-main gaps before this is a product: payments and escrow, seller inventory sync
-and auto-bidding, and live marketplace coverage beyond eBay.
+main gaps before this is a product: a verified payment provider (US-033),
+a checkout UI, seller inventory sync, and live marketplace coverage beyond eBay.
 
 ## License
 

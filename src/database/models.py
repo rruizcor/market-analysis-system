@@ -27,6 +27,53 @@ from src.database.base import Base
 _TITLE_LEN = 512
 
 
+class OrderRow(Base):
+    """One purchase. Money columns are integer minor units, never floats."""
+
+    __tablename__ = "orders"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    offer_id: Mapped[str] = mapped_column(String(36), unique=True, index=True)
+    request_id: Mapped[str] = mapped_column(String(36), index=True)
+    buyer_id: Mapped[str] = mapped_column(String(36), index=True)
+    seller_id: Mapped[str] = mapped_column(String(36), index=True)
+
+    item_price_cents: Mapped[int] = mapped_column(Integer)
+    shipping_cents: Mapped[int] = mapped_column(Integer)
+    total_cents: Mapped[int] = mapped_column(Integer)
+    platform_fee_cents: Mapped[int] = mapped_column(Integer)
+    seller_payout_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3))
+
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    payment_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dispute_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tracking_reference: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    auto_release_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+
+
+class LedgerEntryRow(Base):
+    """One side of one money movement. Append-only: never updated or deleted."""
+
+    __tablename__ = "ledger_entries"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    transaction_id: Mapped[str] = mapped_column(String(36), index=True)
+    order_id: Mapped[str] = mapped_column(String(36), index=True)
+    account: Mapped[str] = mapped_column(String(16), index=True)
+    direction: Mapped[str] = mapped_column(String(8))
+    amount_cents: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(3))
+    kind: Mapped[str] = mapped_column(String(24))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class UserRow(Base):
     """A user account. The email index is unique — it is the login identifier."""
 

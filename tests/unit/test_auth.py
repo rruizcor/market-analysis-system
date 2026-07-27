@@ -214,12 +214,20 @@ class TestProductionStartupGuard:
         settings = Settings(_env_file=None, jwt_secret_key="a" * 48)  # type: ignore[call-arg]
         assert any("PERSISTENCE" in problem for problem in settings.get_insecure_defaults())
 
+    def test_simulated_payments_are_flagged(self) -> None:
+        """Shipping with the simulator would take orders and move no money."""
+        settings = Settings(  # type: ignore[call-arg]
+            _env_file=None, jwt_secret_key="a" * 48, persistence="database"
+        )
+        assert any("PAYMENT_PROVIDER" in problem for problem in settings.get_insecure_defaults())
+
     def test_a_properly_configured_production_setup_is_clean(self) -> None:
         settings = Settings(  # type: ignore[call-arg]
             _env_file=None,
             app_env="production",
             jwt_secret_key="a" * 48,
             persistence="database",
+            payment_provider="stripe",
         )
         assert settings.is_production()
         assert settings.get_insecure_defaults() == []

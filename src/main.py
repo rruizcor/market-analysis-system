@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from config.settings import get_settings
-from src.api.routes import auth, health, offers, sourcing, wishlist
+from src.api.routes import auth, health, offers, orders, sourcing, wishlist
 from src.core.logging import configure_logging
 
 settings = get_settings()
@@ -45,3 +45,4 @@ app.include_router(health.router)
 app.include_router(wishlist.router)
 app.include_router(sourcing.router)
 app.include_router(offers.router)
+app.include_router(orders.router)

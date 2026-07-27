@@ -265,6 +265,52 @@ only question the UI actually needed it for.
 - Bid counts needed `offer_counts` (one grouped query). Counting per request
   would have been an N+1 on the feed, which is the busiest screen.
 
+## Session: Payments and escrow (US-022)
+Capture into escrow, hold, settle or refund — with a double-entry ledger.
+
+**Scope, stated plainly: no real money has moved.** The default provider is a
+simulator. The Stripe adapter is written against the documented API and has
+never run against Stripe; US-033 tracks making it real. Holding buyer funds on
+the platform balance also raises money transmitter licensing questions that
+need legal review, which is why the Stripe docstring points at Connect.
+
+**What was built**
+- `src/payments/`: provider interface, simulator, unverified Stripe adapter,
+  and the fee split.
+- `src/models/orders.py`: the state machine, in one place (`_ALLOWED`).
+- `src/models/ledger.py`: double-entry transactions that refuse to be
+  unbalanced.
+- `src/services/escrow.py`: capture, ship, confirm, release, dispute, refund,
+  and auto-release.
+- `OrderRepository` (in-memory + SQL), migration `0003`, and the orders API.
+- 508 tests.
+
+**The three invariants everything else rests on:**
+1. The fee split reconstructs the total to the cent, at every amount and every
+   rate. Computing fee and payout independently breaks this on rounding.
+2. Escrow nets to zero on every terminal order, derived by replaying entries.
+3. Every transaction balances — enforced in the model, so an unbalanced one
+   cannot be constructed, let alone posted.
+
+**Learnings for future iterations:**
+- The fee is **frozen onto the order at capture**, not computed at release.
+  Otherwise changing the fee rate would retroactively alter what a seller is
+  owed for a sale that already happened.
+- Idempotency keys are derived from the **order id**, not generated per
+  attempt. A key that changes on retry provides no protection at all, which is
+  the whole failure mode it exists to prevent.
+- The ledger is written **after** the provider confirms. An entry for money
+  that never moved is worse than a missing one: silently wrong beats visibly
+  incomplete and reconcilable.
+- A retryable provider failure leaves the order PENDING_PAYMENT so checkout can
+  be retried; only a definitive decline marks it FAILED. Conflating the two
+  would permanently fail legitimate orders during a provider outage.
+- Refunds are deliberately not a buyer action. A buyer who could refund
+  themselves after delivery takes the goods for free.
+- Adding the payments check to `get_insecure_defaults` broke an existing
+  production-guard test — correctly. The test was updated to configure a real
+  provider rather than the check being softened.
+
 ## Next Steps
 - ~~US-016: persistence.~~ Done.
 - ~~US-017: authentication.~~ Done.
@@ -272,6 +318,9 @@ only question the UI actually needed it for.
 - ~~US-032: seller desk.~~ Done.
 - US-021 now covers only what is left of seller onboarding: payout details,
   bulk inventory upload, auto-matching, and auto-bidding. Bidding is manual.
+- ~~US-022: payments and escrow.~~ Done, against a simulated provider.
+- US-033 (verified Stripe Connect) is what stands between this and real money.
+- No checkout UI yet — the orders API has no frontend.
 - US-018 (saved searches + price alerts) is unblocked now that state persists.
 - The supply gap is unchanged and is still the biggest one: eBay is the only
   live marketplace, and it is not where most secondhand clothing sells. `OfferRepository` is already an interface, so a Postgres

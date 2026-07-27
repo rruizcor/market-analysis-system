@@ -144,6 +144,36 @@ an off-brand item beat an exact match. See
 - `offers_by_seller` returns **every** status. A seller needs the outcome of a
   bid, not only whether it is still live.
 
+### Payments and escrow
+
+**Read `src/payments/stripe_provider.py`'s docstring before touching this.**
+Nothing here has moved real money, and the Stripe adapter is unverified.
+
+- **The fee split must reconstruct the total exactly.** `split_fee` rounds the
+  fee once and takes the payout as the remainder. Never compute both
+  independently (8% and 92%) — rounding will lose or invent cents, and it
+  surfaces later as a ledger that will not balance.
+- **The ledger is append-only.** There is no update or delete on
+  `OrderRepository`, deliberately. Correct a mistake by posting a reversing
+  transaction.
+- **`LedgerTransaction` refuses to be unbalanced.** Debits must equal credits
+  and currencies must match. Do not relax that validator to make a test pass.
+- **Balances are derived, never stored.** `balance_of` replays entries. A
+  stored balance can drift from its entries; a derived one cannot.
+- **The fee is frozen onto the order at capture.** Changing
+  `PLATFORM_FEE_BASIS_POINTS` must not rewrite what a seller is owed for a sale
+  that already happened.
+- **Every provider call takes an idempotency key derived from the order id.**
+  A retry after a timeout must collapse onto the original charge. Generating a
+  fresh key per attempt defeats the entire mechanism.
+- **Write the ledger only after the provider confirms.** An entry for money
+  that never moved is worse than a missing one: silently wrong beats visibly
+  incomplete.
+- Order transitions live in `_ALLOWED` in `src/models/orders.py` and nowhere
+  else. Add a state there or it is unreachable — which is the point.
+- Refunds are an operator action, not a buyer's. A buyer able to refund
+  themselves after delivery takes the goods for free.
+
 ### Persistence
 
 - `OfferRepository` is **async**. Never add a sync method: a blocking database

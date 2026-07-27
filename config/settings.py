@@ -86,6 +86,25 @@ class Settings(BaseSettings):
     rank_weight_seller: float = 0.15
 
     # ------------------------------------------------------------------
+    # Payments and escrow
+    # ------------------------------------------------------------------
+    # "simulated" moves no real money and is the default. "stripe" is written
+    # but UNVERIFIED — see src/payments/stripe_provider.py before enabling it.
+    payment_provider: str = "simulated"
+    # Hundredths of a percent: 850 = 8.5%.
+    platform_fee_basis_points: int = 850
+    # How long a shipped order waits for the buyer before settling on its own,
+    # so a silent buyer cannot withhold a seller's money indefinitely.
+    escrow_auto_release_days: int = 7
+
+    stripe_secret_key: str = ""
+    stripe_webhook_secret: str = ""
+
+    @property
+    def uses_real_payments(self) -> bool:
+        return self.payment_provider.strip().lower() != "simulated"
+
+    # ------------------------------------------------------------------
     # Authentication
     # ------------------------------------------------------------------
     jwt_secret_key: str = "CHANGE-THIS-IN-PRODUCTION"
@@ -131,6 +150,8 @@ class Settings(BaseSettings):
             )
         if self.persistence.strip().lower() != "database":
             problems.append("PERSISTENCE is not 'database' (state would not survive)")
+        if not self.uses_real_payments:
+            problems.append("PAYMENT_PROVIDER is 'simulated' (no real money would move)")
         return problems
 
 

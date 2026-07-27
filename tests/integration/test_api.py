@@ -752,3 +752,215 @@ class TestAuthorization:
         client.post("/api/requests", headers=buyer_headers, json={"query": self.QUERY})
         feed = client.get("/api/requests", headers=seller_headers).json()
         assert feed[0]["is_mine"] is False
+
+
+class TestOrders:
+    """Checkout, escrow, and settlement over HTTP."""
+
+    QUERY = "Lululemon Align leggings, size 6, black, under $60"
+    OFFER = {
+        "title": "Lululemon Align Leggings Black Size 6",
+        "price": {"amount_cents": 3000},
+        "shipping": {"amount_cents": 400},
+        "condition": "excellent",
+    }
+
+    def _accepted_offer(
+        self, client: TestClient, buyer: dict[str, str], seller: dict[str, str]
+    ) -> str:
+        """Drive a request through to an accepted bid and return its offer id."""
+        created = client.post("/api/requests", headers=buyer, json={"query": self.QUERY}).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller, json=self.OFFER
+        ).json()
+        accepted = client.post(f"/api/offers/{offer['id']}/accept", headers=buyer)
+        assert accepted.status_code == 200, accepted.text
+        return str(offer["id"])
+
+    def test_checkout_captures_into_escrow(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        response = client.post("/api/orders", headers=buyer_headers, json={"offer_id": offer_id})
+
+        assert response.status_code == 201, response.text
+        order = response.json()
+        assert order["status"] == "held"
+        assert order["total"]["amount_cents"] == 3400
+        # 8.5% of $34.00 = $2.89, and the split must reconstruct the total.
+        assert order["platform_fee"]["amount_cents"] == 289
+        assert order["seller_payout"]["amount_cents"] == 3111
+
+    def test_checkout_is_idempotent_per_offer(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        """A double-submitted checkout must not charge twice."""
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        first = client.post("/api/orders", headers=buyer_headers, json={"offer_id": offer_id})
+        second = client.post("/api/orders", headers=buyer_headers, json={"offer_id": offer_id})
+
+        assert first.json()["id"] == second.json()["id"]
+
+    def test_an_unaccepted_bid_cannot_be_bought(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        ).json()
+
+        response = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer["id"]}
+        )
+        assert response.status_code == 409
+        assert "accept the bid" in response.json()["detail"]
+
+    def test_a_stranger_cannot_buy_someone_elses_offer(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        intruder = auth(client, email="intruder-orders@example.com", roles=["buyer"])
+
+        response = client.post("/api/orders", headers=intruder, json={"offer_id": offer_id})
+        assert response.status_code == 404
+
+    def test_the_full_settlement_flow(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+
+        shipped = client.post(
+            f"/api/orders/{order['id']}/ship", headers=seller_headers, json={"tracking": "1Z9"}
+        )
+        assert shipped.status_code == 200
+        assert shipped.json()["status"] == "shipped"
+
+        confirmed = client.post(f"/api/orders/{order['id']}/confirm", headers=buyer_headers)
+        assert confirmed.status_code == 200
+        assert confirmed.json()["status"] == "released"
+
+    def test_the_ledger_balances_after_settlement(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        """Escrow must net to zero, with the fee and payout accounted for."""
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+        client.post(f"/api/orders/{order['id']}/ship", headers=seller_headers, json={})
+        client.post(f"/api/orders/{order['id']}/confirm", headers=buyer_headers)
+
+        ledger = client.get(f"/api/orders/{order['id']}/ledger", headers=buyer_headers)
+        assert ledger.status_code == 200
+        balances = ledger.json()["balances"]
+        assert balances["escrow"] == 0
+        assert balances["buyer"] == -3400
+        assert balances["platform"] + balances["seller"] == 3400
+
+    def test_both_parties_can_read_the_ledger(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+
+        assert client.get(
+            f"/api/orders/{order['id']}/ledger", headers=seller_headers
+        ).status_code == 200
+
+    def test_a_stranger_cannot_read_the_ledger(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+        intruder = auth(client, email="nosy@example.com", roles=["buyer"])
+
+        assert client.get(
+            f"/api/orders/{order['id']}/ledger", headers=intruder
+        ).status_code == 404
+
+    def test_only_the_seller_can_mark_shipped(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+
+        # The buyer lacks the seller role entirely.
+        assert client.post(
+            f"/api/orders/{order['id']}/ship", headers=buyer_headers, json={}
+        ).status_code == 403
+
+        rival = auth(client, email="rival-seller@example.com", roles=["seller"])
+        assert client.post(
+            f"/api/orders/{order['id']}/ship", headers=rival, json={}
+        ).status_code == 404
+
+    def test_only_the_buyer_can_confirm(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        """A seller confirming their own delivery would release escrow at will."""
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+        client.post(f"/api/orders/{order['id']}/ship", headers=seller_headers, json={})
+
+        assert client.post(
+            f"/api/orders/{order['id']}/confirm", headers=seller_headers
+        ).status_code == 403
+
+    def test_confirming_before_shipping_is_refused(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+
+        response = client.post(f"/api/orders/{order['id']}/confirm", headers=buyer_headers)
+        assert response.status_code == 409
+
+    def test_a_dispute_freezes_settlement(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        order = client.post(
+            "/api/orders", headers=buyer_headers, json={"offer_id": offer_id}
+        ).json()
+        client.post(f"/api/orders/{order['id']}/ship", headers=seller_headers, json={})
+
+        disputed = client.post(
+            f"/api/orders/{order['id']}/dispute",
+            headers=buyer_headers,
+            json={"reason": "arrived with a hole"},
+        )
+        assert disputed.status_code == 200
+        assert disputed.json()["status"] == "disputed"
+
+        # Settlement is now blocked until the dispute resolves.
+        assert client.post(
+            f"/api/orders/{order['id']}/confirm", headers=buyer_headers
+        ).status_code == 409
+
+    def test_orders_are_listed_for_both_parties(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        offer_id = self._accepted_offer(client, buyer_headers, seller_headers)
+        client.post("/api/orders", headers=buyer_headers, json={"offer_id": offer_id})
+
+        assert len(client.get("/api/orders", headers=buyer_headers).json()) == 1
+        assert len(client.get("/api/orders", headers=seller_headers).json()) == 1
+
+    def test_orders_endpoints_require_authentication(self, client: TestClient) -> None:
+        assert client.get("/api/orders").status_code == 401
+        assert client.post("/api/orders", json={"offer_id": "x"}).status_code == 401

@@ -8,9 +8,22 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from src.database.models import BuyerRequestRow, SellerOfferRow, UserRow
+from src.database.models import (
+    BuyerRequestRow,
+    LedgerEntryRow,
+    OrderRow,
+    SellerOfferRow,
+    UserRow,
+)
 from src.models.common import Condition, Money, SellerRef
+from src.models.ledger import (
+    EntryDirection,
+    LedgerAccount,
+    LedgerEntry,
+    LedgerEntryKind,
+)
 from src.models.offers import BuyerRequest, OfferStatus, SellerOffer
+from src.models.orders import Order, OrderStatus
 from src.models.users import User, UserAccount, UserRole
 from src.models.wishlist import CanonicalItem, WishlistSourceType
 
@@ -168,4 +181,80 @@ def row_to_offer(row: SellerOfferRow) -> SellerOffer:
         url=row.url,
         image_url=row.image_url,
         message=row.message,
+    )
+
+
+def order_to_row(order: Order) -> OrderRow:
+    return OrderRow(
+        id=order.id,
+        offer_id=order.offer_id,
+        request_id=order.request_id,
+        buyer_id=order.buyer_id,
+        seller_id=order.seller_id,
+        item_price_cents=order.item_price.amount_cents,
+        shipping_cents=order.shipping.amount_cents,
+        total_cents=order.total.amount_cents,
+        platform_fee_cents=order.platform_fee.amount_cents,
+        seller_payout_cents=order.seller_payout.amount_cents,
+        currency=order.total.currency,
+        status=order.status.value,
+        payment_reference=order.payment_reference,
+        failure_reason=order.failure_reason,
+        dispute_reason=order.dispute_reason,
+        tracking_reference=order.tracking_reference,
+        created_at=order.created_at,
+        updated_at=order.updated_at,
+        auto_release_at=order.auto_release_at,
+    )
+
+
+def row_to_order(row: OrderRow) -> Order:
+    currency = row.currency
+    return Order(
+        id=row.id,
+        offer_id=row.offer_id,
+        request_id=row.request_id,
+        buyer_id=row.buyer_id,
+        seller_id=row.seller_id,
+        item_price=Money(amount_cents=row.item_price_cents, currency=currency),
+        shipping=Money(amount_cents=row.shipping_cents, currency=currency),
+        total=Money(amount_cents=row.total_cents, currency=currency),
+        platform_fee=Money(amount_cents=row.platform_fee_cents, currency=currency),
+        seller_payout=Money(amount_cents=row.seller_payout_cents, currency=currency),
+        status=OrderStatus(row.status),
+        payment_reference=row.payment_reference,
+        failure_reason=row.failure_reason,
+        dispute_reason=row.dispute_reason,
+        tracking_reference=row.tracking_reference,
+        created_at=_aware(row.created_at),
+        updated_at=_aware(row.updated_at),
+        auto_release_at=_aware(row.auto_release_at) if row.auto_release_at else None,
+    )
+
+
+def entry_to_row(entry: LedgerEntry, kind: LedgerEntryKind) -> LedgerEntryRow:
+    """Persist one ledger entry. ``kind`` defaults to the transaction's."""
+    return LedgerEntryRow(
+        id=entry.id,
+        transaction_id=entry.transaction_id,
+        order_id=entry.order_id,
+        account=entry.account.value,
+        direction=entry.direction.value,
+        amount_cents=entry.amount.amount_cents,
+        currency=entry.amount.currency,
+        kind=(entry.kind or kind).value,
+        occurred_at=entry.occurred_at,
+    )
+
+
+def row_to_entry(row: LedgerEntryRow) -> LedgerEntry:
+    return LedgerEntry(
+        id=row.id,
+        transaction_id=row.transaction_id,
+        order_id=row.order_id,
+        account=LedgerAccount(row.account),
+        direction=EntryDirection(row.direction),
+        amount=Money(amount_cents=row.amount_cents, currency=row.currency),
+        kind=LedgerEntryKind(row.kind),
+        occurred_at=_aware(row.occurred_at),
     )

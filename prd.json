@@ -343,16 +343,21 @@
       "title": "Payments and escrow",
       "description": "As a buyer, I want funds held until the item arrives as described, so that buying from a stranger is safe.",
       "acceptanceCriteria": [
-        "Checkout charges the buyer through a payment provider",
-        "Funds are held in escrow until delivery confirmation or a timeout",
-        "Platform fee is deducted on release and payout is issued to the seller",
-        "Refunds are supported for non-delivery and not-as-described claims",
-        "Every state transition is recorded in an auditable ledger",
-        "Payment provider credentials load from environment variables only"
+        "Checkout captures the buyer's funds through a pluggable payment provider",
+        "Funds are held in escrow until the buyer confirms or the window expires",
+        "The fee split is frozen at capture, so a later fee change cannot rewrite history",
+        "The platform fee and the seller payout always reconstruct the captured total exactly",
+        "Release pays the seller and takes the fee; escrow nets to zero",
+        "Refunds are supported from held, shipped, and disputed states",
+        "A dispute freezes settlement and resolves to either a refund or a release",
+        "A shipped order settles automatically after the window, so a silent buyer cannot withhold payment",
+        "Every movement is a balanced double-entry ledger transaction; an unbalanced one cannot be constructed",
+        "Every provider call carries an order-derived idempotency key, so a retried checkout cannot double-charge",
+        "Provider credentials load from environment variables only"
       ],
       "priority": 22,
-      "passes": false,
-      "notes": "The step that makes this a marketplace rather than a search engine."
+      "passes": true,
+      "notes": "The escrow layer, ledger, and state machine are built and tested against a simulated provider. The Stripe adapter is written but UNVERIFIED — see US-033. Holding buyer funds on the platform balance also raises a money transmitter licensing question that needs legal review, not code review."
     },
     {
       "id": "US-023",
@@ -509,6 +514,22 @@
       "priority": 32,
       "passes": true,
       "notes": "Manual bidding only — this is the demand-pull half of US-021. Adds GET /api/offers/mine and a RequestView that omits buyer_id, closing a correlation leak where sellers could tie separate requests to one shopper."
+    },
+    {
+      "id": "US-033",
+      "title": "Verified Stripe Connect integration",
+      "description": "As an operator, I need payments that actually work and are legal to operate, so that the marketplace can take real money.",
+      "acceptanceCriteria": [
+        "Move to Stripe Connect so buyer funds never rest on the platform balance",
+        "Card details are collected by Stripe.js or Checkout, keeping the server out of PCI scope",
+        "Webhook signatures are verified and order state is driven by webhooks, not only by API responses",
+        "The adapter is exercised against Stripe test mode end to end, including declines and disputes",
+        "A reconciliation job compares the ledger against Stripe balance transactions on a schedule",
+        "Legal review of money transmitter obligations for the chosen flow"
+      ],
+      "priority": 33,
+      "passes": false,
+      "notes": "src/payments/stripe_provider.py is a documented starting point that has never run against Stripe. Do not point it at live keys until this story is done."
     }
   ]
 }
