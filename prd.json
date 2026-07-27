@@ -332,12 +332,11 @@
         "Seller registration captures platform handles and payout details",
         "Sellers bulk-upload inventory via CSV mapped onto Listing",
         "Inventory items are auto-matched against open buyer requests",
-        "Sellers receive a feed of requests matching their stock",
         "Sellers can auto-bid within a configured price floor"
       ],
       "priority": 21,
       "passes": false,
-      "notes": "Turns the seller side from manual bidding into real supply. Requires US-016 and US-017."
+      "notes": "The manual seller desk (browse, bid, track) shipped as US-032. What remains here is real supply: payout details, bulk inventory upload, auto-matching against open requests, and auto-bidding."
     },
     {
       "id": "US-022",
@@ -490,6 +489,26 @@
       "priority": 31,
       "passes": true,
       "notes": "Neither Poshmark nor Mercari offers a likes/cart export, so the pasted link is the practical demand-side capture. Parsed, never fetched - see AGENTS.md."
+    },
+    {
+      "id": "US-032",
+      "title": "Seller desk: browse open requests, bid, and track outcomes",
+      "description": "As a reseller, I want to see what buyers are looking for and bid on it, so that I can win a sale without listing anything first.",
+      "acceptanceCriteria": [
+        "Sellers browse open buyer requests with the item's brand, size, color, and budget",
+        "The feed shows how much competition each request already has",
+        "A bid form pre-fills from the request and shows the buyer's all-in cost live",
+        "The form warns when a bid exceeds the buyer's budget and would be filtered out",
+        "A seller may hold only one live bid per request, and withdrawing frees them to rebid",
+        "Nobody can bid on their own request, including dual-role users",
+        "Sellers see every bid they have placed with its outcome, and can withdraw live ones",
+        "The buyer's identity never appears in any request served to a seller",
+        "Bid counts and the caller's own bid resolve in two queries, not N+1",
+        "Verified in a real browser across two accounts: npm run verify:seller, 13/13 checks"
+      ],
+      "priority": 32,
+      "passes": true,
+      "notes": "Manual bidding only — this is the demand-pull half of US-021. Adds GET /api/offers/mine and a RequestView that omits buyer_id, closing a correlation leak where sellers could tie separate requests to one shopper."
     }
   ]
 }

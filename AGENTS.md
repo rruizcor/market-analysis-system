@@ -128,6 +128,22 @@ an off-brand item beat an exact match. See
 - New protected endpoint? Add it to `TestAuthorization.PROTECTED` so the
   parametrized test proves it rejects anonymous callers.
 
+### Seller side
+
+- A seller may hold only **one live bid per request**. Stacking bids would let
+  one seller crowd out rivals; withdrawing frees them to rebid.
+- **Nobody bids on their own request**, including dual-role users. Rejected
+  server-side, and `RequestView.is_mine` lets the UI hide it rather than offer
+  a dead end.
+- `RequestView` deliberately omits `buyer_id`. Sellers have no need for it, and
+  including it would let them correlate separate requests back to one shopper.
+  Never add it back — use `is_mine` for the "did I post this" question.
+- Bid counts and the caller's own bid come from `offer_counts` and
+  `offers_by_seller` — two queries for the whole feed. Do not add a per-request
+  lookup; the feed is the busiest screen in the app.
+- `offers_by_seller` returns **every** status. A seller needs the outcome of a
+  bid, not only whether it is still live.
+
 ### Persistence
 
 - `OfferRepository` is **async**. Never add a sync method: a blocking database

@@ -6,11 +6,22 @@ import { AuthPanel } from './components/AuthPanel'
 import { ConnectorNotice, sharedConnectorErrors } from './components/ConnectorNotice'
 import { ImportPanel } from './components/ImportPanel'
 import { ItemResults } from './components/ItemResults'
+import { SellerDesk } from './components/SellerDesk'
 import { formatMoney } from './format'
 import type { ImportSource, WishlistSourcingResponse } from './types'
 
-function Header() {
+function Header({
+  mode,
+  onModeChange,
+}: {
+  mode: Mode
+  onModeChange: (next: Mode) => void
+}) {
   const { user, signOut } = useAuth()
+  const canBuy = user?.roles.includes('buyer') ?? false
+  const canSell = user?.roles.includes('seller') ?? false
+  const showSwitcher = canBuy && canSell
+
   return (
     <header className="border-b border-black/[0.06] bg-white/70 backdrop-blur">
       <div className="mx-auto flex max-w-3xl items-center justify-between px-5 py-3">
@@ -20,6 +31,30 @@ function Header() {
         </div>
         {user && (
           <div className="flex items-center gap-3">
+            {showSwitcher && (
+              <div className="flex gap-0.5 rounded-lg bg-[#f4f3f0] p-0.5">
+                <button
+                  type="button"
+                  data-testid="mode-buy"
+                  onClick={() => onModeChange('buy')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    mode === 'buy' ? 'bg-white text-ink shadow-sm' : 'text-ink-soft'
+                  }`}
+                >
+                  Buy
+                </button>
+                <button
+                  type="button"
+                  data-testid="mode-sell"
+                  onClick={() => onModeChange('sell')}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    mode === 'sell' ? 'bg-white text-ink shadow-sm' : 'text-ink-soft'
+                  }`}
+                >
+                  Sell
+                </button>
+              </div>
+            )}
             <span className="text-xs text-ink-soft" data-testid="current-user">
               {user.display_name}
               <span className="ml-1.5 text-ink-faint">{user.roles.join(' · ')}</span>
@@ -176,8 +211,16 @@ function Shop() {
   )
 }
 
+type Mode = 'buy' | 'sell'
+
 function Screen() {
   const { user, loading } = useAuth()
+  const [mode, setMode] = useState<Mode>('buy')
+
+  // A seller-only account has nothing to see on the buy side, so it opens on
+  // the desk rather than on an import form it cannot use.
+  const canBuy = user?.roles.includes('buyer') ?? false
+  const effectiveMode: Mode = canBuy ? mode : 'sell'
 
   if (loading) {
     return (
@@ -189,10 +232,16 @@ function Screen() {
 
   return (
     <div className="min-h-screen">
-      <Header />
-      {user ? <Shop /> : <div className="px-5 py-10">
-        <AuthPanel />
-      </div>}
+      <Header mode={effectiveMode} onModeChange={setMode} />
+      {!user ? (
+        <div className="px-5 py-10">
+          <AuthPanel />
+        </div>
+      ) : effectiveMode === 'sell' ? (
+        <SellerDesk />
+      ) : (
+        <Shop />
+      )}
     </div>
   )
 }

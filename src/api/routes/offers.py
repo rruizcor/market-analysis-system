@@ -1,4 +1,4 @@
-"""Seller-side endpoints: buyer requests and the offers bid against them.
+"""Marketplace endpoints: buyer requests and the offers bid against them.
 
 Authorization rules, which follow the domain rather than the roles:
 
@@ -7,17 +7,25 @@ Authorization rules, which follow the domain rather than the roles:
 - a buyer sees every offer on their request; a seller sees only their own
 - a request belonging to someone else returns 404, not 403, so the API does not
   confirm that an id exists to people who cannot see it
+- the buyer's identity never appears in a request served to anyone else
 """
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
 from src.api.deps import get_offer_repository
-from src.api.schemas import BuyerRequestCreate, BuyerRequestWithOffers, SellerOfferCreate
+from src.api.schemas import (
+    BuyerRequestCreate,
+    BuyerRequestWithOffers,
+    RequestView,
+    SellerBid,
+    SellerOfferCreate,
+)
 from src.auth.dependencies import BuyerUser, CurrentUser, SellerUser
 from src.models.common import SellerRef
 from src.models.offers import BuyerRequest, OfferStatus, SellerOffer
 from src.models.users import User, UserRole
+from src.services.offers import OfferRepository
 from src.wishlist.text_parser import parse_item_text
 
 router = APIRouter(prefix="/api", tags=["marketplace"])
@@ -33,9 +41,38 @@ def _seller_ref(user: User) -> SellerRef:
 
     Rating and sales count are left unset: they are earned from completed
     sales, not self-declared. ``SellerRef.trust_score`` scores an unrated
-    seller at a neutral 0.5 rather than zero, so a new seller is not buried.
+    seller at a neutral 0.5, so a new seller is not buried.
     """
     return SellerRef(id=user.id, display_name=user.display_name, platform="rewear")
+
+
+async def _views_for(
+    repository: OfferRepository, requests: list[BuyerRequest], viewer: User
+) -> list[RequestView]:
+    """Decorate requests with bid counts and the viewer's own bid.
+
+    Two queries regardless of how many requests come back — counting or
+    looking up per request would be an N+1 on the busiest screen in the app.
+    """
+    if not requests:
+        return []
+
+    counts = await repository.offer_counts([request.id for request in requests])
+    mine: dict[str, SellerOffer] = {}
+    if viewer.has_role(UserRole.SELLER):
+        for offer in await repository.offers_by_seller(viewer.id):
+            if offer.is_live():
+                mine[offer.request_id] = offer
+
+    return [
+        RequestView.of(
+            request,
+            offer_count=counts.get(request.id, 0),
+            my_offer=mine.get(request.id),
+            is_mine=request.buyer_id == viewer.id,
+        )
+        for request in requests
+    ]
 
 
 @router.post("/requests", response_model=BuyerRequest, status_code=status.HTTP_201_CREATED)
@@ -54,13 +91,14 @@ async def create_request(payload: BuyerRequestCreate, buyer: BuyerUser) -> Buyer
     )
 
 
-@router.get("/requests", response_model=list[BuyerRequest])
-async def list_requests(user: CurrentUser) -> list[BuyerRequest]:
+@router.get("/requests", response_model=list[RequestView])
+async def list_requests(user: CurrentUser) -> list[RequestView]:
     """Sellers get the open-request feed; buyers get their own requests."""
-    requests = await get_offer_repository().open_requests()
-    if user.has_role(UserRole.SELLER):
-        return requests
-    return [request for request in requests if request.buyer_id == user.id]
+    repository = get_offer_repository()
+    requests = await repository.open_requests()
+    if not user.has_role(UserRole.SELLER):
+        requests = [request for request in requests if request.buyer_id == user.id]
+    return await _views_for(repository, requests, user)
 
 
 @router.get("/requests/{request_id}", response_model=BuyerRequestWithOffers)
@@ -73,16 +111,15 @@ async def get_request(request_id: str, user: CurrentUser) -> BuyerRequestWithOff
 
     offers = await repository.offers_for_request(request_id)
     if request.buyer_id == user.id:
-        return BuyerRequestWithOffers(request=request, offers=offers)
+        visible = offers
+    elif user.has_role(UserRole.SELLER):
+        visible = [offer for offer in offers if offer.seller.id == user.id]
+    else:
+        # Another buyer has no business knowing this request exists.
+        raise _NOT_FOUND
 
-    if user.has_role(UserRole.SELLER):
-        return BuyerRequestWithOffers(
-            request=request,
-            offers=[offer for offer in offers if offer.seller.id == user.id],
-        )
-
-    # Another buyer has no business knowing this request exists.
-    raise _NOT_FOUND
+    views = await _views_for(repository, [request], user)
+    return BuyerRequestWithOffers(request=views[0], offers=visible)
 
 
 @router.post(
@@ -95,8 +132,8 @@ async def create_offer(
 ) -> SellerOffer:
     """Submit a reseller's bid.
 
-    Accepted offers enter the buyer's ranked results through the
-    ``seller_offers`` connector, competing directly with crawled listings.
+    Bids enter the buyer's ranked results through the ``seller_offers``
+    connector, competing directly with crawled listings.
     """
     repository = get_offer_repository()
     request = await repository.get_request(request_id)
@@ -106,6 +143,21 @@ async def create_offer(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="request is closed to new offers"
         )
+    if request.buyer_id == seller.id:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="you cannot bid on your own request"
+        )
+
+    existing = [
+        offer
+        for offer in await repository.offers_by_seller(seller.id)
+        if offer.request_id == request_id and offer.is_live()
+    ]
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="you already have a live bid on this request — withdraw it first",
+        )
 
     offer = SellerOffer(
         request_id=request_id, seller=_seller_ref(seller), **payload.model_dump()
@@ -113,24 +165,40 @@ async def create_offer(
     return await repository.add_offer(offer)
 
 
-async def _resolve_offer(offer_id: str, request_id_hint: str | None = None) -> SellerOffer:
-    """Find an offer by id.
+@router.get("/offers/mine", response_model=list[SellerBid])
+async def my_offers(seller: SellerUser) -> list[SellerBid]:
+    """Every bid the caller has placed, with what it was bid against.
 
-    The repository indexes offers by request, so this walks live offers. It is
-    the one place that does; a dedicated ``get_offer`` belongs here once offer
-    lookup shows up on a hot path.
+    Includes accepted, declined, and withdrawn bids — a seller needs the
+    outcome, not only what is still live.
     """
     repository = get_offer_repository()
-    for offer in await repository.live_offers():
-        if offer.id == offer_id:
-            return offer
-    raise _OFFER_NOT_FOUND
+    offers = await repository.offers_by_seller(seller.id)
+
+    bids: list[SellerBid] = []
+    for offer in offers:
+        request = await repository.get_request(offer.request_id)
+        if request is None:
+            continue
+        bids.append(
+            SellerBid(
+                offer=offer,
+                request=RequestView.of(
+                    request, my_offer=offer, is_mine=request.buyer_id == seller.id
+                ),
+            )
+        )
+    bids.sort(key=lambda bid: bid.offer.created_at, reverse=True)
+    return bids
 
 
 async def _set_status_as_buyer(offer_id: str, buyer: User, new: OfferStatus) -> SellerOffer:
     """Accept or decline: only the buyer who owns the underlying request may."""
     repository = get_offer_repository()
-    offer = await _resolve_offer(offer_id)
+    offer = await repository.get_offer(offer_id)
+    if offer is None:
+        raise _OFFER_NOT_FOUND
+
     request = await repository.get_request(offer.request_id)
     if request is None or request.buyer_id != buyer.id:
         raise _OFFER_NOT_FOUND
@@ -157,8 +225,8 @@ async def decline_offer(offer_id: str, buyer: BuyerUser) -> SellerOffer:
 async def withdraw_offer(offer_id: str, seller: SellerUser) -> SellerOffer:
     """Withdraw a bid. Only the seller who made it can."""
     repository = get_offer_repository()
-    offer = await _resolve_offer(offer_id)
-    if offer.seller.id != seller.id:
+    offer = await repository.get_offer(offer_id)
+    if offer is None or offer.seller.id != seller.id:
         raise _OFFER_NOT_FOUND
 
     updated = await repository.set_offer_status(offer_id, OfferStatus.WITHDRAWN)

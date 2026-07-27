@@ -382,6 +382,14 @@ class TestAuthentication:
 
 
 class TestAuthorization:
+    QUERY = "Lululemon Align leggings, size 6, black, under $60"
+    OFFER = {
+        "title": "Lululemon Align Leggings Black Size 6",
+        "price": {"amount_cents": 3000},
+        "shipping": {"amount_cents": 400},
+        "condition": "excellent",
+    }
+
     PROTECTED: tuple[tuple[str, str], ...] = (
         ("post", "/api/wishlist/import"),
         ("post", "/api/sourcing/search"),
@@ -535,6 +543,175 @@ class TestAuthorization:
             f"/api/offers/{offer['id']}/withdraw", headers=rival
         ).status_code == 404
 
+    def test_the_buyers_identity_is_never_served_to_a_seller(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        """A seller browsing the feed must not be able to correlate requests to a shopper."""
+        client.post(
+            "/api/requests",
+            headers=buyer_headers,
+            json={"query": "Lululemon Align leggings size 6"},
+        )
+        feed = client.get("/api/requests", headers=seller_headers)
+        assert feed.status_code == 200
+        assert "buyer_id" not in feed.text
+
+        request_id = feed.json()[0]["id"]
+        detail = client.get(f"/api/requests/{request_id}", headers=seller_headers)
+        assert "buyer_id" not in detail.text
+
+    def test_a_seller_cannot_bid_twice_on_one_request(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        """Otherwise a seller could stack bids and crowd out rivals."""
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        first = client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        )
+        assert first.status_code == 201
+
+        second = client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        )
+        assert second.status_code == 409
+        assert "withdraw it first" in second.json()["detail"]
+
+    def test_withdrawing_frees_the_seller_to_rebid(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        ).json()
+        client.post(f"/api/offers/{offer['id']}/withdraw", headers=seller_headers)
+
+        again = client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        )
+        assert again.status_code == 201
+
+    def test_a_dual_role_user_cannot_bid_on_their_own_request(
+        self, client: TestClient
+    ) -> None:
+        """Buying and selling is one person here, so self-dealing needs blocking."""
+        both = auth(client, email="both@example.com", roles=["buyer", "seller"])
+        created = client.post("/api/requests", headers=both, json={"query": self.QUERY}).json()
+        response = client.post(
+            f"/api/requests/{created['id']}/offers", headers=both, json=self.OFFER
+        )
+        assert response.status_code == 409
+        assert "your own request" in response.json()["detail"]
+
+    def test_the_feed_shows_how_much_competition_a_request_has(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        )
+        rival = auth(client, email="rival3@example.com", roles=["seller"])
+        client.post(
+            f"/api/requests/{created['id']}/offers",
+            headers=rival,
+            json={**self.OFFER, "price": {"amount_cents": 2800}},
+        )
+
+        feed = client.get("/api/requests", headers=rival).json()
+        assert feed[0]["offer_count"] == 2
+
+    def test_the_feed_marks_the_sellers_own_bid(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        feed_before = client.get("/api/requests", headers=seller_headers).json()
+        assert feed_before[0]["my_offer"] is None
+
+        client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        )
+        feed_after = client.get("/api/requests", headers=seller_headers).json()
+        assert feed_after[0]["my_offer"]["price"]["amount_cents"] == 3000
+
+    def test_my_offers_lists_the_sellers_bids(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        )
+
+        mine = client.get("/api/offers/mine", headers=seller_headers)
+        assert mine.status_code == 200
+        body = mine.json()
+        assert len(body) == 1
+        assert body[0]["offer"]["title"] == self.OFFER["title"]
+        assert body[0]["request"]["item"]["brand"] == "lululemon"
+
+    def test_my_offers_shows_the_outcome_of_a_bid(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        offer = client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        ).json()
+        client.post(f"/api/offers/{offer['id']}/accept", headers=buyer_headers)
+
+        mine = client.get("/api/offers/mine", headers=seller_headers).json()
+        assert mine[0]["offer"]["status"] == "accepted"
+
+    def test_my_offers_excludes_other_sellers_bids(
+        self,
+        client: TestClient,
+        buyer_headers: dict[str, str],
+        seller_headers: dict[str, str],
+    ) -> None:
+        created = client.post(
+            "/api/requests", headers=buyer_headers, json={"query": self.QUERY}
+        ).json()
+        client.post(
+            f"/api/requests/{created['id']}/offers", headers=seller_headers, json=self.OFFER
+        )
+        rival = auth(client, email="rival4@example.com", roles=["seller"])
+        assert client.get("/api/offers/mine", headers=rival).json() == []
+
+    def test_my_offers_requires_the_seller_role(
+        self, client: TestClient, buyer_headers: dict[str, str]
+    ) -> None:
+        assert client.get("/api/offers/mine", headers=buyer_headers).status_code == 403
+
     def test_a_withdrawn_bid_leaves_the_buyers_results(
         self,
         client: TestClient,
@@ -560,3 +737,18 @@ class TestAuthorization:
             json={"items": [created["item"]], "connectors": ["seller_offers"]},
         )
         assert sourced.json()["items"][0]["results"] == []
+
+    def test_a_dual_role_users_own_request_is_flagged(self, client: TestClient) -> None:
+        """The UI needs to hide it, and buyer ids are never sent to sellers."""
+        both = auth(client, email="both2@example.com", roles=["buyer", "seller"])
+        client.post("/api/requests", headers=both, json={"query": self.QUERY})
+
+        feed = client.get("/api/requests", headers=both).json()
+        assert feed[0]["is_mine"] is True
+
+    def test_another_sellers_request_is_not_flagged_as_mine(
+        self, client: TestClient, buyer_headers: dict[str, str], seller_headers: dict[str, str]
+    ) -> None:
+        client.post("/api/requests", headers=buyer_headers, json={"query": self.QUERY})
+        feed = client.get("/api/requests", headers=seller_headers).json()
+        assert feed[0]["is_mine"] is False

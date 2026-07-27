@@ -1,6 +1,8 @@
 """Request and response bodies for the HTTP API."""
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import BaseModel, EmailStr, Field, model_validator
 
 from src.models.common import Condition, Money
@@ -124,6 +126,57 @@ class SellerOfferCreate(BaseModel):
     message: str | None = None
 
 
+class RequestView(BaseModel):
+    """A buyer request as anyone other than its author sees it.
+
+    The buyer's id is deliberately absent. A seller browsing the feed has no
+    need for it, and including it would let them correlate separate requests
+    back to one shopper.
+    """
+
+    id: str
+    item: CanonicalItem
+    created_at: datetime
+    expires_at: datetime
+    fulfilled: bool
+    is_mine: bool = Field(
+        default=False,
+        description="Whether the caller posted this request. Lets a dual-role user "
+        "be shown their own requests without being offered a bid they cannot place.",
+    )
+    offer_count: int = Field(default=0, description="Live bids already placed")
+    my_offer: SellerOffer | None = Field(
+        default=None, description="The caller's own bid on this request, if any"
+    )
+
+    @classmethod
+    def of(
+        cls,
+        request: BuyerRequest,
+        *,
+        offer_count: int = 0,
+        my_offer: SellerOffer | None = None,
+        is_mine: bool = False,
+    ) -> RequestView:
+        return cls(
+            id=request.id,
+            item=request.item,
+            created_at=request.created_at,
+            expires_at=request.expires_at,
+            fulfilled=request.fulfilled,
+            is_mine=is_mine,
+            offer_count=offer_count,
+            my_offer=my_offer,
+        )
+
+
 class BuyerRequestWithOffers(BaseModel):
-    request: BuyerRequest
+    request: RequestView
     offers: list[SellerOffer]
+
+
+class SellerBid(BaseModel):
+    """One of the caller's own bids, with what it was bid against."""
+
+    offer: SellerOffer
+    request: RequestView

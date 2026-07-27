@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "lint": "tsc --noEmit",
     "test": "vitest run",
-    "verify": "node verify.mjs"
+    "verify": "node verify.mjs",
+    "verify:seller": "node verify-seller.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from src.database.mappers import offer_to_row, request_to_row, row_to_offer, row_to_request
 from src.database.models import BuyerRequestRow, SellerOfferRow
@@ -46,6 +46,28 @@ class OfferRepository(ABC):
         Exists so the seller-offer connector resolves a buyer's competing bids
         in one query. Walking every live offer and fetching its request would
         be an N+1 against a database.
+        """
+
+    @abstractmethod
+    async def offers_by_seller(self, seller_id: str) -> list[SellerOffer]:
+        """Every offer a seller has made, in any state.
+
+        Backs the seller's own bid list, so it deliberately includes accepted,
+        declined, and withdrawn offers — a seller needs to see what happened,
+        not only what is still live.
+        """
+
+    @abstractmethod
+    async def get_offer(self, offer_id: str) -> SellerOffer | None:
+        """Fetch one offer regardless of status."""
+
+    @abstractmethod
+    async def offer_counts(self, request_ids: list[str]) -> dict[str, int]:
+        """Live offer count per request, resolved in a single query.
+
+        The seller feed shows how much competition a request already has, and
+        the buyer's list shows how many bids came in. Counting per request
+        would be an N+1 on both.
         """
 
     @abstractmethod
@@ -94,6 +116,20 @@ class InMemoryOfferRepository(OfferRepository):
             for offer in self._offers.values()
             if offer.request_id in matching and offer.is_live()
         ]
+
+    async def offers_by_seller(self, seller_id: str) -> list[SellerOffer]:
+        return [offer for offer in self._offers.values() if offer.seller.id == seller_id]
+
+    async def get_offer(self, offer_id: str) -> SellerOffer | None:
+        return self._offers.get(offer_id)
+
+    async def offer_counts(self, request_ids: list[str]) -> dict[str, int]:
+        wanted = set(request_ids)
+        counts = dict.fromkeys(wanted, 0)
+        for offer in self._offers.values():
+            if offer.request_id in wanted and offer.is_live():
+                counts[offer.request_id] += 1
+        return counts
 
     async def set_offer_status(self, offer_id: str, status: OfferStatus) -> SellerOffer | None:
         offer = self._offers.get(offer_id)
@@ -177,6 +213,37 @@ class SqlOfferRepository(OfferRepository):
             )
             offers = [row_to_offer(row) for row in result.scalars().all()]
         return [offer for offer in offers if offer.is_live()]
+
+    async def offers_by_seller(self, seller_id: str) -> list[SellerOffer]:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(SellerOfferRow)
+                .where(SellerOfferRow.seller_id == seller_id)
+                .order_by(SellerOfferRow.created_at.desc())
+            )
+            return [row_to_offer(row) for row in result.scalars().all()]
+
+    async def get_offer(self, offer_id: str) -> SellerOffer | None:
+        async with self._session_factory() as session:
+            row = await session.get(SellerOfferRow, offer_id)
+            return row_to_offer(row) if row is not None else None
+
+    async def offer_counts(self, request_ids: list[str]) -> dict[str, int]:
+        if not request_ids:
+            return {}
+        counts = dict.fromkeys(request_ids, 0)
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(SellerOfferRow.request_id, func.count())
+                .where(
+                    SellerOfferRow.request_id.in_(request_ids),
+                    SellerOfferRow.status == OfferStatus.PENDING.value,
+                )
+                .group_by(SellerOfferRow.request_id)
+            )
+            for request_id, count in result.all():
+                counts[request_id] = int(count)
+        return counts
 
     async def set_offer_status(self, offer_id: str, status: OfferStatus) -> SellerOffer | None:
         async with self._session_factory() as session, session.begin():

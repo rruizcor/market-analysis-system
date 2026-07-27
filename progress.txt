@@ -232,12 +232,49 @@ React + TypeScript + Vite + Tailwind in `frontend/`, verified in a real browser.
 - The token lives in localStorage, readable by any script on the origin. It
   should become an httpOnly cookie before real accounts exist.
 
+## Session: Seller desk (US-032, the demand-pull half of US-021)
+Sellers can now browse open buyer requests, bid, and track outcomes.
+
+**What was built**
+- Backend: `offers_by_seller`, `get_offer`, and `offer_counts` on both
+  repositories; `GET /api/offers/mine`; a `RequestView` that omits `buyer_id`.
+- Guards: one live bid per request, and nobody bids on their own request.
+- Frontend: `SellerDesk` (feed + my bids), `BidForm`, and a Buy/Sell switch for
+  dual-role users. A seller-only account opens straight onto the desk.
+- `verify-seller.mjs` drives two accounts through the whole loop: 13/13 checks.
+- 390 backend tests.
+
+**A privacy leak closed:** the seller feed used to return the full
+`BuyerRequest`, including `buyer_id`. That let a seller correlate separate
+requests back to one shopper. `RequestView` omits it; `is_mine` answers the
+only question the UI actually needed it for.
+
+**Learnings for future iterations:**
+- The verification script initially bid on a **leftover request from a previous
+  run** — the API keeps in-memory state between runs, so "the first card in the
+  feed" was not the one the test created. It reported a real-looking failure
+  that was purely test-harness fault. Cards now carry `data-request-id` and the
+  script targets its own.
+- `verify.mjs` used to hang waiting for the partial-failure banner when the API
+  was started without `POSHMARK_PARTNER_TOKEN`. It now checks `/health` up
+  front and exits with the exact command to use. Preconditions should fail
+  loudly, not time out.
+- A comment claimed the frontend filtered out the user's own requests while the
+  code did not — and could not, since `buyer_id` is deliberately absent. Fixed
+  by adding `is_mine` server-side rather than by softening the comment.
+- Bid counts needed `offer_counts` (one grouped query). Counting per request
+  would have been an N+1 on the feed, which is the busiest screen.
+
 ## Next Steps
 - ~~US-016: persistence.~~ Done.
 - ~~US-017: authentication.~~ Done.
 - ~~US-020: buyer frontend.~~ Done.
-- US-021 (seller onboarding) would give the seller side a UI and real supply.
-- US-018 (saved searches + price alerts) is unblocked now that state persists. `OfferRepository` is already an interface, so a Postgres
+- ~~US-032: seller desk.~~ Done.
+- US-021 now covers only what is left of seller onboarding: payout details,
+  bulk inventory upload, auto-matching, and auto-bidding. Bidding is manual.
+- US-018 (saved searches + price alerts) is unblocked now that state persists.
+- The supply gap is unchanged and is still the biggest one: eBay is the only
+  live marketplace, and it is not where most secondhand clothing sells. `OfferRepository` is already an interface, so a Postgres
   implementation is a swap rather than a rewrite. NOTE: this proved optimistic —
   the interface also had to become async. See the persistence session above.
 - US-020: the buyer frontend. The API already returns per-result `reasons`

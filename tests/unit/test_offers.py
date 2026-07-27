@@ -222,3 +222,79 @@ class TestOfferRepositoryContract:
         stored = await repo.get_request(request_obj.id)
         assert stored is not None
         assert stored.item == request_obj.item
+
+    async def test_get_offer_by_id(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        found = await repo.get_offer(offer.id)
+        assert found is not None
+        assert found.id == offer.id
+
+    async def test_get_offer_finds_non_live_offers(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        """Withdrawn bids must still be fetchable, or ownership checks break."""
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        await repo.set_offer_status(offer.id, OfferStatus.WITHDRAWN)
+        assert await repo.get_offer(offer.id) is not None
+
+    async def test_get_unknown_offer_is_none(self, repo: OfferRepository) -> None:
+        assert await repo.get_offer("ghost") is None
+
+    async def test_offers_by_seller_includes_every_status(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        """A seller needs the outcome of a bid, not only whether it is live."""
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        await repo.set_offer_status(offer.id, OfferStatus.DECLINED)
+
+        mine = await repo.offers_by_seller(seller.id)
+        assert [entry.status for entry in mine] == [OfferStatus.DECLINED]
+
+    async def test_offers_by_seller_excludes_other_sellers(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        await repo.add_offer(make_offer(request_obj.id, seller))
+        rival = SellerRef(id="rival", display_name="Rival", platform="rewear")
+        await repo.add_offer(make_offer(request_obj.id, rival))
+
+        assert [entry.seller.id for entry in await repo.offers_by_seller("rival")] == ["rival"]
+
+    async def test_offers_by_seller_is_empty_for_a_new_seller(
+        self, repo: OfferRepository
+    ) -> None:
+        assert await repo.offers_by_seller("nobody") == []
+
+    async def test_offer_counts_counts_live_bids(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        await repo.add_offer(make_offer(request_obj.id, seller))
+        rival = SellerRef(id="rival", display_name="Rival", platform="rewear")
+        await repo.add_offer(make_offer(request_obj.id, rival))
+
+        counts = await repo.offer_counts([request_obj.id])
+        assert counts == {request_obj.id: 2}
+
+    async def test_offer_counts_excludes_withdrawn_bids(
+        self, repo: OfferRepository, request_obj: BuyerRequest, seller: SellerRef
+    ) -> None:
+        await repo.add_request(request_obj)
+        offer = await repo.add_offer(make_offer(request_obj.id, seller))
+        await repo.set_offer_status(offer.id, OfferStatus.WITHDRAWN)
+        assert await repo.offer_counts([request_obj.id]) == {request_obj.id: 0}
+
+    async def test_offer_counts_reports_zero_for_unbid_requests(
+        self, repo: OfferRepository, request_obj: BuyerRequest
+    ) -> None:
+        """A request with no bids must appear with 0, not be missing."""
+        await repo.add_request(request_obj)
+        assert await repo.offer_counts([request_obj.id]) == {request_obj.id: 0}
+
+    async def test_offer_counts_handles_an_empty_list(self, repo: OfferRepository) -> None:
+        assert await repo.offer_counts([]) == {}

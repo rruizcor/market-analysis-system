@@ -91,6 +91,7 @@ buyers asked for "these *or similar*".
 | `GET` | `/api/requests` | any | Sellers get the open feed; buyers get their own |
 | `GET` | `/api/requests/{id}` | any | Buyer sees all bids; seller sees only their own |
 | `POST` | `/api/requests/{id}/offers` | seller | Submit a bid |
+| `GET` | `/api/offers/mine` | seller | Every bid you have placed, with its outcome |
 | `POST` | `/api/offers/{id}/accept` | buyer | Accept a bid on your own request |
 | `POST` | `/api/offers/{id}/decline` | buyer | Decline a bid on your own request |
 | `POST` | `/api/offers/{id}/withdraw` | seller | Withdraw your own bid |
@@ -222,8 +223,12 @@ each option's landed cost, savings, seller trust, and — visibly, not tucked
 away — the match/price/seller sub-scores and the backend's own ranking reasons.
 Connector failures are named while surviving sources still render.
 
-`npm run verify` drives a real Chromium through the whole flow. See
-`frontend/README.md`. The seller side has no UI yet.
+The seller desk covers the other side: browse open buyer requests, see how much
+competition each has, bid with a live view of what the buyer would pay all-in,
+and track outcomes. A user holding both roles gets a Buy/Sell switch.
+
+`npm run verify` and `npm run verify:seller` drive a real Chromium through both
+flows. See `frontend/README.md`.
 
 ## Development
 
@@ -256,8 +261,8 @@ prd.json           Roadmap as user stories (Ralph loop format)
 
 `prd.json` tracks the full backlog. The sourcing pipeline, connector layer,
 the seller bidding layer, persistence, and authentication are implemented. The
-main gaps before this is a product: payments and escrow, a seller-side UI, and
-live marketplace coverage beyond eBay.
+main gaps before this is a product: payments and escrow, seller inventory sync
+and auto-bidding, and live marketplace coverage beyond eBay.
 
 ## License
 

@@ -20,7 +20,8 @@ npm run dev          # http://localhost:5173
 ```bash
 npm run lint         # tsc --noEmit, strict
 npm test             # vitest, pure display + notice logic
-npm run verify       # drives a real browser end to end (needs both servers up)
+npm run verify         # buyer flow in a real browser (needs both servers up)
+npm run verify:seller  # seller flow, driving two accounts at once
 ```
 
 `verify.mjs` is the browser verification US-020 requires: it registers a user,
@@ -40,13 +41,22 @@ This environment ships a pinned Chromium, so `verify.mjs` launches
 `/opt/pw-browsers/chromium` explicitly rather than downloading one. Override
 with `CHROMIUM_PATH` elsewhere.
 
+`verify.mjs` refuses to run unless a failing connector is configured, rather
+than timing out on a banner that was never going to appear.
+
+`verify-seller.mjs` targets its request by `data-request-id`. The API keeps
+state between runs, so "the first card in the feed" is not necessarily the one
+the test just created — an early version of this script bid on a leftover
+request and reported a false failure.
+
 ## Layout
 
 ```
 src/
 ├── api/client.ts        typed fetch wrapper; ApiError carries the server's detail
 ├── auth/AuthContext.tsx session state, token in localStorage, verified against /me
-├── components/          AuthPanel, ImportPanel, ItemResults, ResultCard, ConnectorNotice
+├── components/          AuthPanel, ImportPanel, ItemResults, ResultCard,
+│                        ConnectorNotice, SellerDesk, BidForm
 ├── format.ts            pure display helpers (money, scores, seller, connector)
 └── types.ts             mirrors the backend Pydantic models
 ```
@@ -64,5 +74,9 @@ src/
 - **Known limitation:** the token is kept in `localStorage`, which any script on
   the origin can read. Acceptable while this is a prototype; it should become an
   httpOnly cookie before real accounts exist.
-- **Not built yet:** the seller side. Sellers can register and the API serves
-  them, but there is no UI for browsing open requests or placing bids.
+- **Seller desk:** browse open requests, bid, and track outcomes. A dual-role
+  user gets a Buy/Sell switch; a seller-only account opens straight onto the
+  desk. Their own requests are filtered out of the feed via `is_mine`, because
+  bidding on them is rejected server-side.
+- **Not built yet:** bulk inventory upload and auto-bidding (US-021). Bidding
+  is manual, one request at a time.

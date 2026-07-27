@@ -82,6 +82,62 @@ export interface SourcingResponse {
   generated_at: string
 }
 
+export type OfferStatus = 'pending' | 'accepted' | 'declined' | 'withdrawn' | 'expired'
+
+export interface SellerOffer {
+  id: string
+  request_id: string
+  seller: SellerRef
+  title: string
+  price: Money
+  shipping: Money
+  condition: Condition
+  brand: string | null
+  size: string | null
+  color: string | null
+  url: string | null
+  image_url: string | null
+  message: string | null
+  status: OfferStatus
+  created_at: string
+  expires_at: string
+}
+
+/** A buyer request as a seller sees it — the buyer's identity is not included. */
+export interface RequestView {
+  id: string
+  item: CanonicalItem
+  created_at: string
+  expires_at: string
+  fulfilled: boolean
+  /** True when the caller posted this request — they cannot bid on it. */
+  is_mine: boolean
+  offer_count: number
+  my_offer: SellerOffer | null
+}
+
+export interface SellerBid {
+  offer: SellerOffer
+  request: RequestView
+}
+
+export interface BuyerRequestWithOffers {
+  request: RequestView
+  offers: SellerOffer[]
+}
+
+export interface OfferDraft {
+  title: string
+  price: Money
+  shipping: Money
+  condition: Condition
+  brand?: string | null
+  size?: string | null
+  color?: string | null
+  url?: string | null
+  message?: string | null
+}
+
 export interface WishlistImportResult {
   source: string
   items: CanonicalItem[]

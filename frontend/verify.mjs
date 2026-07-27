@@ -22,6 +22,20 @@ function check(name, passed, detail = '') {
   console.log(`${passed ? '  PASS' : '  FAIL'}  ${name}${detail ? ` — ${detail}` : ''}`)
 }
 
+// The partial-failure assertion needs a connector that is configured but
+// cannot serve results. Check that up front and say so, rather than timing out
+// on a banner that was never going to appear.
+const health = await (await fetch(`${BASE}/health`)).json()
+if (!health.active_connectors?.includes('poshmark')) {
+  console.error(
+    'This script asserts the partial-failure banner, which needs a connector that\n' +
+      'is configured but unimplemented. Start the API with:\n\n' +
+      '  ENABLED_CONNECTORS="mock,seller_offers,poshmark" \\\n' +
+      '  POSHMARK_PARTNER_TOKEN="dummy" uvicorn src.main:app\n',
+  )
+  process.exit(1)
+}
+
 const browser = await chromium.launch({ executablePath: EXECUTABLE })
 const page = await browser.newPage({ viewport: { width: 1000, height: 1100 } })
 

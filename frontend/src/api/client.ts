@@ -2,6 +2,10 @@
 import type {
   ConnectorInfo,
   ImportSource,
+  OfferDraft,
+  RequestView,
+  SellerBid,
+  SellerOffer,
   TokenResponse,
   User,
   WishlistSourcingResponse,
@@ -78,6 +82,22 @@ export const api = {
   me: (token: string) => request<User>('/api/auth/me', { token }),
 
   connectors: () => request<ConnectorInfo[]>('/api/connectors'),
+
+  /** Open requests: the seller feed, or a buyer's own requests. */
+  requests: (token: string) => request<RequestView[]>('/api/requests', { token }),
+
+  /** Every bid the caller has placed, in any state. */
+  myOffers: (token: string) => request<SellerBid[]>('/api/offers/mine', { token }),
+
+  placeOffer: (token: string, requestId: string, draft: OfferDraft) =>
+    request<SellerOffer>(`/api/requests/${requestId}/offers`, {
+      method: 'POST',
+      token,
+      body: draft,
+    }),
+
+  withdrawOffer: (token: string, offerId: string) =>
+    request<SellerOffer>(`/api/offers/${offerId}/withdraw`, { method: 'POST', token }),
 
   sourceFromWishlist: (
     token: string,
