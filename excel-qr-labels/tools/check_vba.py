@@ -80,7 +80,15 @@ KNOWN_IDENTIFIERS = {
     "msolinesolid", "msoscalefromtopleft", "msopicturecompressiondocdefault",
     "msoalignleft", "msoalignhcenter", "msoanchortop", "msoautosizenone",
     "msothemecolortext1", "msoshapetypemixed", "msogroup", "msopicture",
-    "msoautoshape", "msotextbox",
+    "msoautoshape", "msotextbox", "msotextorientationhorizontal",
+    "msoaligncenter", "msoalignright", "msoanchormiddle", "msoanchorbottom",
+    "xlfreefloating", "xlmove", "xlmoveandsize", "array", "hex", "oct",
+    "atn", "cos", "sin", "tan", "exp", "log", "asc b", "choose", "switch",
+    "strconv", "vbfromunicode", "vbunicode", "vbupppercase", "vbuppercase",
+    "vblowercase", "vbproper", "filelen", "filedatetime", "curdir",
+    "vbmsgboxresult", "vbmsgboxstyle", "vbvariant", "vbnull", "vbempty",
+    "vbstring", "vblong", "vbinteger", "vbdouble", "vbboolean",
+    "inchestopoints", "centimeterstopoints", "points",
 }
 
 # Method/property names reached through a dot are not project procedures.
@@ -252,6 +260,11 @@ def collect(module: ModuleInfo) -> None:
         if re.match(r"^\s*End\s+(Sub|Function|Property)\b", stripped, re.IGNORECASE):
             in_proc = False
             continue
+
+        if in_proc:
+            # Statement labels (On Error GoTo Handler / GoTo NextRow targets).
+            if re.match(r"^[A-Za-z_]\w*:\s*$", stripped):
+                module.module_level.add(stripped.rstrip(":").strip().lower())
 
         if not in_proc:
             is_public = bool(re.match(r"^\s*(?:Public|Global)\b", stripped,

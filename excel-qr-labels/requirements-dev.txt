@@ -1,0 +1,18 @@
+# Development and validation dependencies for excel-qr-labels.
+#
+# None of these are needed at run time: the add-in is pure VBA with no external
+# references. These are for validating the reference encoder and generating the
+# VBA modules derived from it.
+
+pytest>=7.4.0
+
+# Independent QR encoder, used for byte-exact comparison in
+# tests/test_qr_reference.py. Two encoders written independently agreeing
+# module-for-module is the core of the encoder validation, so this is not
+# optional for a meaningful test run.
+qrcode>=7.4.2
+
+# Independent QR decoder, used for the decode round-trip that proves a symbol is
+# actually readable rather than merely structurally plausible.
+opencv-python-headless>=4.9.0
+numpy>=1.26.0

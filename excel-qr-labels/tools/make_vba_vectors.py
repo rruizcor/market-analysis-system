@@ -29,6 +29,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import payload_reference as pr
 import qr_reference as qr
 
 OUT = Path(__file__).resolve().parent.parent / "src" / "vba" / "modQRVectors.bas"
@@ -61,6 +62,26 @@ CASES: list[tuple[str, int, int | None]] = [
     ("7" * 500, qr.ECL_M, None),
     # Every mask pattern over one fixed payload.
     *[("SPECIMEN26", qr.ECL_M, m) for m in range(8)],
+]
+
+
+# Payload bodies whose expected check character is frozen into the VBA.
+CHECK_CASES = [
+    "26-0001",
+    "26-0001-D1",
+    "26-0001-R1",
+    "26-0002-D1",
+    "26-0010-D12",
+    "C260806001",
+    "MAS2600014",
+    "SPEC26080601",
+    "P26-0042-D03",
+    "A1",
+    "0",
+    "Z",
+    "000000",
+    "ZZZZZZ",
+    "26.0001.D1",
 ]
 
 
@@ -161,13 +182,35 @@ def main() -> int:
         add(f"    {_join_name(i)} = s")
         add("End Function")
 
+    # Check-character vectors, pinning the VBA MOD 37,36 implementation to the
+    # reference. Property tests alone would not catch a divergence that is
+    # self-consistent but disagrees with ISO/IEC 7064 -- which matters the moment
+    # a LIMS or an instrument validates the same identifier.
+    add("")
+    add(f"Public Const CHECK_VECTOR_COUNT As Long = {len(CHECK_CASES)}")
+    add("")
+    add("' Expected ISO/IEC 7064 MOD 37,36 check character for a payload body.")
+    add("Public Sub GetCheckVector(ByVal index As Long, _")
+    add("                          ByRef outBody As String, _")
+    add("                          ByRef outCheck As String)")
+    add("    Select Case index")
+    for i, body in enumerate(CHECK_CASES, start=1):
+        add(f"    Case {i}")
+        add(f'        outBody = "{body}": outCheck = "{pr.check_character(body)}"')
+    add("    Case Else")
+    add('        Err.Raise 5, "modQRVectors.GetCheckVector", _')
+    add('            "vector index out of range"')
+    add("    End Select")
+    add("End Sub")
+
     OUT.parent.mkdir(parents=True, exist_ok=True)
     # VBA source files are CRLF; keep it consistent so the VBE importer is happy.
     OUT.write_text("\r\n".join(lines) + "\r\n", encoding="ascii")
 
     total_modules = sum(len(rows) * len(rows[0]) for _, rows in expected_rows)
     print(f"wrote {OUT.relative_to(Path.cwd()) if OUT.is_relative_to(Path.cwd()) else OUT}")
-    print(f"  {len(CASES)} vectors, {total_modules} expected modules")
+    print(f"  {len(CASES)} QR vectors, {total_modules} expected modules")
+    print(f"  {len(CHECK_CASES)} check-character vectors")
     for i, (payload, ecl, mask) in enumerate(CASES, start=1):
         _, version, _, chosen = qr.encode(payload, ecl, mask=mask)
         shown = payload if len(payload) <= 18 else payload[:15] + "..."

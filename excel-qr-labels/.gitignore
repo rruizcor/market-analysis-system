@@ -1,0 +1,15 @@
+# The .xlam is a build artefact and is deliberately not committed: a binary
+# Office file cannot be reviewed in a diff, so code changes inside it would be
+# invisible. Build from source -- see docs/DEPLOYMENT.md.
+build/
+*.xlam
+*.xlsm
+
+# Audit logs must never be committed: they contain specimen accession
+# identifiers, which are PHI.
+*.tsv
+qr-label-audit-*
+
+__pycache__/
+*.py[cod]
+.pytest_cache/

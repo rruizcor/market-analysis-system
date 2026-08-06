@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Ribbon definition for the QR Specimen Labels add-in.
+
+  Injected into the .xlam package as customUI/customUI14.xml by
+  tools/Build-Addin.ps1. Callback names must match the Public Sub names in
+  modUI.bas exactly; a typo produces a button that silently does nothing.
+
+  Button order follows the order of the actual workflow, and "Run self-test"
+  comes first deliberately: it is a precondition for printing, not an
+  afterthought.
+-->
+<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">
+  <ribbon>
+    <tabs>
+      <tab id="tabQrLabels" label="QR Labels">
+
+        <group id="grpVerify" label="1. Verify">
+          <button id="btnSelfTest"
+                  label="Run self-test"
+                  size="large"
+                  imageMso="ValidationCircleInvalid"
+                  onAction="OnRunSelfTest"
+                  screentip="Verify the QR encoder before printing"
+                  supertip="Encodes a set of frozen test symbols and compares every module against the expected result. Label printing is blocked until this passes in the current Excel session. If it fails, do not print labels."/>
+          <button id="btnVerifyScan"
+                  label="Verify a scan"
+                  size="large"
+                  imageMso="FindDialog"
+                  onAction="OnVerifyScan"
+                  screentip="Scan a printed label and confirm it reads correctly"
+                  supertip="The only check that proves the print, the label stock and your scanner all agree. Do this on the first and last label of every batch before applying any of them to tubes."/>
+        </group>
+
+        <group id="grpPrint" label="2. Produce labels">
+          <button id="btnGenerate"
+                  label="Lay out sheet"
+                  size="large"
+                  imageMso="TableDrawTable"
+                  onAction="OnGenerateLabels"
+                  screentip="Lay out labels for the selected rows"
+                  supertip="Reads case number, aliquot code and copies from the first three columns of the selection and lays out a printable label sheet. Nothing is printed if any row is invalid."/>
+          <button id="btnPrintZpl"
+                  label="Send to label printer"
+                  size="large"
+                  imageMso="PrintDialogExcel"
+                  onAction="OnPrintZpl"
+                  screentip="Send the selected rows to a ZPL label printer"
+                  supertip="Rasterises the validated symbol and sends it as a ZPL graphic field, so the printed symbol is the one this system validated rather than one the printer firmware generated."/>
+        </group>
+
+        <group id="grpHousekeeping" label="3. Finish up">
+          <button id="btnClearOutput"
+                  label="Remove label sheet"
+                  size="large"
+                  imageMso="DeleteRows"
+                  onAction="OnClearOutput"
+                  screentip="Delete the generated label sheet"
+                  supertip="The label sheet carries specimen identifiers and is only a print rendering. Remove it once the labels are printed; the workbook and the audit log are the records."/>
+          <button id="btnAuditLog"
+                  label="Audit log status"
+                  size="large"
+                  imageMso="FileDocumentInspect"
+                  onAction="OnCheckAuditLog"
+                  screentip="Show the audit log location and verify its integrity"
+                  supertip="Reports where the audit log is written, whether it can be appended to, and whether its hash chain still verifies."/>
+          <button id="btnSettings"
+                  label="Settings"
+                  size="large"
+                  imageMso="ControlProperties"
+                  onAction="OnShowSettings"
+                  screentip="Open the settings sheet"
+                  supertip="Label dimensions, error-correction level, printer mode and audit log location. Changing label geometry requires re-running the alignment and scan checks in docs/VALIDATION.md."/>
+        </group>
+
+      </tab>
+    </tabs>
+  </ribbon>
+</customUI>

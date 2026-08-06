@@ -893,3 +893,46 @@ Private Function VectorRows23() As String
     If Len(s) > 0 Then s = Left$(s, Len(s) - 1)
     VectorRows23 = s
 End Function
+
+Public Const CHECK_VECTOR_COUNT As Long = 15
+
+' Expected ISO/IEC 7064 MOD 37,36 check character for a payload body.
+Public Sub GetCheckVector(ByVal index As Long, _
+                          ByRef outBody As String, _
+                          ByRef outCheck As String)
+    Select Case index
+    Case 1
+        outBody = "26-0001": outCheck = "B"
+    Case 2
+        outBody = "26-0001-D1": outCheck = "N"
+    Case 3
+        outBody = "26-0001-R1": outCheck = "4"
+    Case 4
+        outBody = "26-0002-D1": outCheck = "F"
+    Case 5
+        outBody = "26-0010-D12": outCheck = "Q"
+    Case 6
+        outBody = "C260806001": outCheck = "T"
+    Case 7
+        outBody = "MAS2600014": outCheck = "S"
+    Case 8
+        outBody = "SPEC26080601": outCheck = "D"
+    Case 9
+        outBody = "P26-0042-D03": outCheck = "F"
+    Case 10
+        outBody = "A1": outCheck = "W"
+    Case 11
+        outBody = "0": outCheck = "2"
+    Case 12
+        outBody = "Z": outCheck = "4"
+    Case 13
+        outBody = "000000": outCheck = "R"
+    Case 14
+        outBody = "ZZZZZZ": outCheck = "5"
+    Case 15
+        outBody = "26.0001.D1": outCheck = "N"
+    Case Else
+        Err.Raise 5, "modQRVectors.GetCheckVector", _
+            "vector index out of range"
+    End Select
+End Sub
